@@ -2,10 +2,10 @@ use crate::metrics::{Reading, bytes};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
-    glib, pango,
+    gdk, glib, pango,
 };
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, Ref, RefCell},
     collections::{HashMap, VecDeque},
     rc::Rc,
 };
@@ -70,6 +70,15 @@ impl History {
         let index = (fraction * last as f64).round() as usize;
         let age = last - index;
         Some((age, self.samples[self.samples.len() - 1 - age]))
+    }
+
+    fn describe(&self, age: usize, value: f64) -> String {
+        let when = if age == 0 {
+            "Latest".into()
+        } else {
+            format!("{} earlier", duration(age))
+        };
+        format!("{when} · {}", self.format(value))
     }
 
     fn draw(&self, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: i32, h: i32, mini: bool) {
@@ -249,10 +258,31 @@ struct ChartLabels {
     span: gtk::Label,
     peak: gtk::Label,
     scale: gtk::Label,
+    sample: gtk::Label,
+    age: Cell<Option<usize>>,
 }
 
 impl ChartLabels {
+    fn inspect(&self, chart: &History) {
+        let Some(age) = self
+            .age
+            .get()
+            .zip(chart.visible().len().checked_sub(1))
+            .map(|(age, last)| age.min(last))
+        else {
+            self.age.set(None);
+            self.sample.set_label("Latest");
+            return;
+        };
+        self.age.set(Some(age));
+        self.sample
+            .set_label(&chart.describe(age, chart.samples[chart.samples.len() - 1 - age]));
+    }
+
     fn update(&self, chart: &History) {
+        if self.age.get().is_some() {
+            self.inspect(chart);
+        }
         if let Some(value) = chart.samples.back() {
             self.value.set_label(&chart.format(*value));
             let peak = chart.peak();
@@ -472,7 +502,12 @@ fn chart(class: &str, mini: bool) -> gtk::DrawingArea {
         .content_height(if mini { 32 } else { 140 })
         .content_width(if mini { 68 } else { 0 })
         .vexpand(!mini)
-        .accessible_role(gtk::AccessibleRole::Presentation)
+        .focusable(!mini)
+        .accessible_role(if mini {
+            gtk::AccessibleRole::Presentation
+        } else {
+            gtk::AccessibleRole::Img
+        })
         .css_classes(["plot", class])
         .build()
 }
@@ -530,6 +565,14 @@ impl Graph {
             .view
     }
 
+    pub fn focus_chart(&self) {
+        if let Some(page) = self.page.get()
+            && !page.plot.grab_focus()
+        {
+            page.view.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
     pub fn on_demand(&self) {
         self.summary.set_label("On demand");
     }
@@ -562,6 +605,103 @@ impl Graph {
     }
 }
 
+// Painting, pointer inspection and keyboard inspection always use the same series.
+#[derive(Clone)]
+struct ChartSource {
+    overall: Rc<RefCell<History>>,
+    channels: Rc<RefCell<Breakdown>>,
+    selector: gtk::DropDown,
+}
+
+impl ChartSource {
+    fn current(&self) -> Ref<'_, History> {
+        Ref::filter_map(self.channels.borrow(), |channels| {
+            channels.selected(self.selector.selected())
+        })
+        .unwrap_or_else(|_| self.overall.borrow())
+    }
+}
+
+fn history_plot(
+    graph: &Graph,
+    choose: &gtk::DropDown,
+    labels: &Rc<ChartLabels>,
+) -> gtk::DrawingArea {
+    let title = graph.title;
+    let plot = chart(graph.class, false);
+    plot.update_property(&[
+            gtk::accessible::Property::Label(&format!("{title} history")),
+            gtk::accessible::Property::Description("Use Left and Right to read samples. Home and End go to the oldest and latest. Escape clears the marker."),
+        ]);
+    let source = ChartSource {
+        overall: graph.history.clone(),
+        channels: graph.breakdown.clone(),
+        selector: choose.clone(),
+    };
+    let draw = source.clone();
+    let cursor = labels.clone();
+    plot.set_draw_func(move |area, cr, w, h| {
+        let chart = draw.current();
+        chart.draw(area, cr, w, h, false);
+        if let Some(age) = cursor.age.get() {
+            let last = chart.visible().len().saturating_sub(1).max(1);
+            let x = f64::from(w - 10) * (1. - age as f64 / last as f64);
+            cr.set_line_width(1.5);
+            cr.move_to(x, 0.);
+            cr.line_to(x, f64::from(h - 10));
+            let _ = cr.stroke();
+        }
+    });
+    plot.set_has_tooltip(true);
+    let query = source.clone();
+    plot.connect_query_tooltip(move |plot, x, _, keyboard, tooltip| {
+        let chart = query.current();
+        let x = if keyboard { plot.width() } else { x };
+        let Some((age, value)) = chart.sample_at(x.into(), plot.width()) else {
+            return false;
+        };
+        tooltip.set_text(Some(&chart.describe(age, value)));
+        true
+    });
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let cursor = labels.clone();
+    keys.connect_key_pressed(move |keys, key, _, mods| {
+        use gdk::Key;
+        if !(mods & gtk::accelerator_get_default_mod_mask()).is_empty() {
+            return glib::Propagation::Proceed;
+        }
+        let age = cursor.age.get().unwrap_or_default();
+        cursor.age.set(match key {
+            Key::Left => Some(age + 1),
+            Key::Right => Some(age.saturating_sub(1)),
+            Key::Home => Some(HISTORY),
+            Key::End => Some(0),
+            Key::Escape => None,
+            _ => return glib::Propagation::Proceed,
+        });
+        cursor.inspect(&source.current());
+        cursor.sample.announce(
+            &cursor.sample.label(),
+            gtk::AccessibleAnnouncementPriority::Low,
+        );
+        if let Some(plot) = keys.widget() {
+            plot.queue_draw();
+        }
+        glib::Propagation::Stop
+    });
+    plot.add_controller(keys);
+    let cursor = labels.clone();
+    plot.connect_has_focus_notify(move |plot| {
+        if !plot.has_focus() {
+            cursor.age.set(None);
+            cursor.sample.set_label("Latest");
+            plot.queue_draw();
+        }
+    });
+    plot
+}
+
 impl Page {
     fn new(graph: &Graph) -> Self {
         let title = graph.title;
@@ -577,6 +717,7 @@ impl Page {
         let choose = gtk::DropDown::from_strings(&[all]);
         choose.set_visible(false);
         choose.set_tooltip_text(Some("Choose a chart. Statistics below show the total."));
+        choose.update_property(&[gtk::accessible::Property::Label("Choose a chart")]);
         choose.add_css_class("flat");
         let page = gtk::Box::new(Vertical, 0);
         page.add_css_class("details");
@@ -607,6 +748,8 @@ impl Page {
             span: label("Measuring…", "caption"),
             peak: label("", "caption"),
             scale: label("", "caption"),
+            sample: label("Latest", "caption"),
+            age: Cell::new(None),
         });
         let value = gtk::Box::new(Horizontal, 12);
         value.append(&labels.value);
@@ -615,37 +758,7 @@ impl Page {
         labels.peak.set_xalign(1.);
         value.append(&labels.peak);
         chart_box.append(&value);
-        let plot = chart(class, false);
-        let points = history.clone();
-        let channels = breakdown.clone();
-        let selector = choose.clone();
-        plot.set_draw_func(move |area, cr, w, h| {
-            let channels = channels.borrow();
-            channels
-                .selected(selector.selected())
-                .unwrap_or(&points.borrow())
-                .draw(area, cr, w, h, false);
-        });
-        plot.set_has_tooltip(true);
-        let channels = breakdown.clone();
-        let selector = choose.clone();
-        let overall = history.clone();
-        plot.connect_query_tooltip(move |plot, x, _, keyboard, tooltip| {
-            let channels = channels.borrow();
-            let overall = overall.borrow();
-            let chart = channels.selected(selector.selected()).unwrap_or(&overall);
-            let x = if keyboard { plot.width() } else { x };
-            let Some((age, value)) = chart.sample_at(x.into(), plot.width()) else {
-                return false;
-            };
-            let when = if age == 0 {
-                "Latest".into()
-            } else {
-                format!("{} earlier", duration(age))
-            };
-            tooltip.set_text(Some(&format!("{when} · {}", chart.format(value))));
-            true
-        });
+        let plot = history_plot(graph, &choose, &labels);
         let plot_weak = plot.downgrade();
         let data = breakdown.clone();
         let total = history.clone();
@@ -669,12 +782,7 @@ impl Page {
         zero.set_valign(gtk::Align::End);
         axis.append(&zero);
         body.append(&axis);
-        let plots = gtk::Stack::builder()
-            .transition_type(gtk::StackTransitionType::Crossfade)
-            .transition_duration(110)
-            .hhomogeneous(false)
-            .vhomogeneous(false)
-            .build();
+        let plots = a5os_appearance::motion::crossfade();
         plots.add_named(&body, Some("chart"));
         chart_box.append(&plots);
         let processors = (class == "cpu").then(|| {
@@ -742,7 +850,7 @@ impl Page {
             }
         });
         value.append(&range);
-        chart_box.append(&ends(&labels.span, &label("Latest", "caption")));
+        chart_box.append(&ends(&labels.span, &labels.sample));
         let fields = gtk::Box::new(Horizontal, 16);
         fields.set_homogeneous(true);
         fields.set_margin_top(16);

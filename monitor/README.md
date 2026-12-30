@@ -2,7 +2,7 @@
 
 Press **Super+Ctrl+T**, click the pulse in Control Center or run
 `a5os-monitor`. Performance opens on CPU. The sidebar collapses in a
-narrow window. Use the sidebar button at the top left to reopen it.
+narrow window. Press **F9** to focus the selected row or toggle the collapsed sidebar.
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/a5os-project/a5os/main/artwork/previews/monitor.png"><img src="https://raw.githubusercontent.com/a5os-project/a5os/main/artwork/previews/monitor.png" width="82%" alt="One minute of CPU activity on a machine with performance and efficiency cores"></a>
@@ -77,10 +77,10 @@ the same work accounts for about 5% of the total.
 | Key | View | What it shows |
 | --- | --- | --- |
 | Ctrl+1 | Processes | Groups by app and owner using desktop scopes, services and parent processes. Expand an app to see its helpers. |
-| Ctrl+2 | Performance | CPU, memory, disk, network and supported GPUs. Hover over a graph to read a sample. |
+| Ctrl+2 | Performance | CPU, memory, disk, network and supported GPUs. Ctrl+2 focuses the CPU graph. Hover over a graph or Tab to it and use Left and Right to read samples. Home and End jump to the oldest and latest samples. Escape clears the marker. |
 | Ctrl+3 | App History | Observed CPU time and peak resident memory by name and owner. History accumulates while process views are open, keeps up to 4,096 entries and clears on exit. |
 | Ctrl+4 | Startup Apps | Choose which XDG applications start when you sign in. Confirmed changes apply to your account at the next sign-in. System entries use a private override. Activation times appear when systemd can match the entry. |
-| Ctrl+5 | Users | Resource usage by process owner. Expand an owner to inspect individual processes. |
+| Ctrl+5 | Process Owners | Resource usage by process owner. Expand an owner to inspect individual processes. |
 | Ctrl+6 | Details | One row per process, including its PID, owner, CPU and memory. |
 | Ctrl+7 | Services | Search loaded user or system services. Check dependencies, activation time, the last result and recent logs. Confirm a start, stop or restart through systemd. |
 

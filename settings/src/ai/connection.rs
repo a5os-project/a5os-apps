@@ -12,6 +12,7 @@ pub struct Kind {
     pub link: Link<'static>,
     title: &'static str,
     detail: &'static str,
+    icon: &'static str,
     /// The connection stays hidden until this program is installed.
     needs: &'static str,
     /// Begins with the client's name.
@@ -24,6 +25,7 @@ const KINDS: &[Kind] = &[
     Kind {
         link: Link::Server("a5os-screen"),
         title: "Private Desktops",
+        icon: "video-display-symbolic",
         detail: "Test apps on a separate screen",
         needs: "/usr/lib/a5os/agent-mcp",
         reach: "can open a temporary desktop of its own, start apps there, take screenshots, click and type. This connection does not show it your desktop.",
@@ -32,6 +34,7 @@ const KINDS: &[Kind] = &[
     Kind {
         link: DESKTOP,
         title: "This Desktop",
+        icon: "computer-symbolic",
         detail: "Find files and see open windows, with your permission",
         needs: "/usr/lib/a5os/agent-actions",
         reach: "can ask to search file names, see open windows, mark one as needing your attention and open Settings. You decide when it first asks for each of them. File names and window titles can reach the client’s AI service.",
@@ -40,6 +43,7 @@ const KINDS: &[Kind] = &[
     Kind {
         link: Link::Activity,
         title: "Activity",
+        icon: "preferences-system-notifications-symbolic",
         detail: "Show running sessions in the top bar",
         needs: "/usr/lib/a5os/agent-state",
         reach: "tells A5OS when a session starts working, needs you, finishes or ends. The report leaves out your prompts and its answers.",
@@ -89,6 +93,7 @@ pub fn build(
         .subtitle(detail)
         .active(on)
         .build();
+    row.add_prefix(&gtk::Image::from_icon_name(kind.icon));
     let entry = Rc::downgrade(entry);
     row.connect_active_notify(move |row| {
         // Going back to the real state is not a request.
@@ -108,6 +113,7 @@ fn locked(entry: &Entry, program: &Program, kind: &'static Kind, state: State) -
         Ok(_) => "Changed outside Settings",
     };
     let row = row(kind.title, text);
+    row.add_prefix(&gtk::Image::from_icon_name(kind.icon));
     if state == Ok(Connection::Changed)
         && let Some(plan) = entry.client.plan(&entry.catalog, kind.link)
     {

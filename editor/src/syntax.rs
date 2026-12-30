@@ -92,14 +92,17 @@ impl Highlight {
         self.pattern = lang.pattern();
         self.tags[0].set_weight(if lang == Language::Markdown { 700 } else { 400 });
         self.tags[2].set_weight(600);
-        let dark = adw::StyleManager::default().is_dark();
-        let colors = if dark {
+        self.update_colors(&adw::StyleManager::default());
+    }
+
+    pub fn update_colors(&self, style: &adw::StyleManager) {
+        let colors = if style.is_dark() {
             ["#99c1f1", "#8ff0a4", "#dc8add", "#ffbe6f"]
         } else {
             ["#1a5fb4", "#20713b", "#813d9c", "#a34705"]
         };
         for (tag, color) in self.tags.iter().zip(colors) {
-            tag.set_foreground(Some(color));
+            tag.set_foreground((!style.is_high_contrast()).then_some(color));
         }
     }
 

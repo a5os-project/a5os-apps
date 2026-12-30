@@ -84,7 +84,7 @@ pub const SETTINGS: &[Setting] = &[
         "appearance.accent",
         "the accent color",
         &[
-            "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate", "brown",
+            "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate",
         ],
     ),
     switch(

@@ -31,6 +31,7 @@ pub fn defaults(page: &adw::PreferencesPage) {
             &[
                 ("Archives (ZIP)", "application/zip"),
                 ("Email Links", "x-scheme-handler/mailto"),
+                ("Email Messages", "message/rfc822"),
                 ("Magnet Links", "x-scheme-handler/magnet"),
             ][..],
         ),

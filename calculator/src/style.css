@@ -1,16 +1,19 @@
 window.calculator .display {
-    margin: 16px 20px 20px;
+    margin: var(--a5os-space-lg) var(--a5os-space-xl);
     font-feature-settings: "tnum";
 }
 window.calculator entry.formula {
     font-size: 1.55em;
     letter-spacing: 0.6px;
     font-weight: 500;
-    padding: 4px 0;
+    padding: var(--a5os-space-xs);
     color: var(--a5os-secondary);
     background: none;
     box-shadow: none;
-    outline: none;
+}
+window.calculator entry.formula:focus-within {
+    outline: 2px solid var(--a5os-focus);
+    outline-offset: 1px;
 }
 window.calculator .answer {
     font-size: 3.25em;
@@ -20,7 +23,7 @@ window.calculator .answer.medium { font-size: 2em; }
 window.calculator .answer.small { font-size: 1.35em; }
 window.calculator .answer.error { font-size: 1.15em; }
 window.calculator .keypad {
-    margin: 0 16px 16px;
+    margin: 0 var(--a5os-space-lg) var(--a5os-space-lg);
 }
 window.calculator .keypad button {
     min-width: 42px;
@@ -58,4 +61,9 @@ window.calculator .keypad button:active { filter: brightness(0.85); }
 window.calculator .answer.pending {
     color: var(--a5os-secondary);
     font-size: 2em;
+}
+@media (prefers-contrast: more) {
+    window.calculator .keypad button {
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
 }

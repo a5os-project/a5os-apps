@@ -90,11 +90,109 @@ impl Layout {
             height,
         })
     }
+
+    // Work in document pixels, even at fractional zoom. Start in the middle
+    // of the visible area and follow the moving edge past the viewport.
+    pub fn adjust_area(
+        &self,
+        area: Option<Rect>,
+        dx: i32,
+        dy: i32,
+        resize: bool,
+    ) -> (Rect, (f64, f64)) {
+        let axis =
+            |bounds: Option<(i32, i32)>, delta: i32, total: i32, offset: f64, center: f64| {
+                let (mut start, mut size) = bounds.unwrap_or_else(|| {
+                    let visible = ((2. * center / self.scale) as i32).clamp(1, total);
+                    let size = (visible / 2).max(1);
+                    let middle = ((center - offset) / self.scale).round() as i32;
+                    ((middle - size / 2).clamp(0, total - size), size)
+                });
+                if resize {
+                    size = (size + delta).clamp(1, total - start);
+                } else {
+                    start = (start + delta).clamp(0, total - size);
+                }
+                let edge = if resize || delta > 0 {
+                    start + size
+                } else {
+                    start
+                };
+                let pixel = offset + edge as f64 * self.scale;
+                let shift = if delta == 0 {
+                    0.
+                } else {
+                    pixel.clamp(0., center * 2.) - pixel
+                };
+                (start, size, shift)
+            };
+        let (x, width, sx) = axis(
+            area.map(|r| (r.x, r.width)),
+            dx,
+            self.width,
+            self.x,
+            self.center.0,
+        );
+        let (y, height, sy) = axis(
+            area.map(|r| (r.y, r.height)),
+            dy,
+            self.height,
+            self.y,
+            self.center.1,
+        );
+        let (px, py) = self.pan();
+        (
+            Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+            (px + sx, py + sy),
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_area_stays_inside_image_and_follows_zoom() {
+        let layout = View::default().layout((540, 540), (1000, 500));
+        let (r, _) = layout.adjust_area(None, 1, 0, false);
+        assert_eq!(
+            r,
+            Rect {
+                x: 251,
+                y: 125,
+                width: 500,
+                height: 250
+            }
+        );
+        let (r, _) = layout.adjust_area(Some(r), -500, 900, false);
+        assert_eq!((r.x, r.y), (0, 250));
+        let (r, _) = layout.adjust_area(Some(r), -500, 900, true);
+        assert_eq!((r.width, r.height), (1, 250));
+        let layout = View {
+            zoom: Some(2.),
+            ..View::default()
+        }
+        .layout((200, 200), (400, 400));
+        let (r, pan) = layout.adjust_area(None, 60, 0, false);
+        assert_eq!((r.x, r.width, pan), (235, 50, (-70., 0.)));
+        let tiny = View::default().layout((360, 480), (1, 1));
+        let (r, _) = tiny.adjust_area(None, -1, 10, true);
+        assert_eq!(
+            r,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1
+            }
+        );
+    }
 
     #[test]
     fn fit_and_reverse_drag_clip_to_image() {

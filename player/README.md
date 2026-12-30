@@ -40,8 +40,8 @@ stacking. Desktop playback controls use the session bus at
 
 ## Build and test
 
-From the apps directory, use the workspace lockfile and GTK4/libadwaita
-development headers. The GL bindings require `libegl-dev` and `libgl-dev`.
+From the apps directory, use the workspace lockfile and development headers
+for GTK4 and libadwaita 1.8 or later. The GL bindings require `libegl-dev` and `libgl-dev`.
 Install `libmpv2` at runtime. Player loads its public ABI directly, so no
 mpv process, client configuration or scripts are needed.
 

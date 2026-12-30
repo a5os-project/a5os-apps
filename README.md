@@ -26,7 +26,7 @@ Each application has its own process, icon and launcher. They use the
 | [Software](software/README.md) | `a5os-software` | Search Flathub with **Ctrl+F**, compare saved apps with **Ctrl+4** or explore Rust and Blood projects in Labs with **Ctrl+5**. |
 | [Editor](editor/README.md) | `a5os-editor notes.json` | Format JSON with **Ctrl+Shift+J**. A single undo restores the input. |
 | [Mail](mail/README.md) | `a5os-mail` | Open an inbox or an `.eml` file. Press **Ctrl+R** to reply. |
-| [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region. Use **Ctrl+T** to recognize text locally. |
+| [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region, or use the arrow keys and **Enter**. Use **Ctrl+T** to recognize text locally. |
 | [Player](player/README.md) | `a5os-player movie.mp4` | Press **P** to watch in a compact window. Press **Esc** to restore the controls. |
 | [Calculator](calculator/README.md) | `a5os-calculator` | Type `0.1+0.2`, press **Enter** and reuse the result. |
 | [Terminal monitor](monitor/README.md#terminal-monitor) | `a5top` | Press **/** to find a process and **Enter** for its threads. |

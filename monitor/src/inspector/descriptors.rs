@@ -26,8 +26,8 @@ fn endpoint(input: &str) -> Option<SocketAddr> {
         8 => IpAddr::V4(Ipv4Addr::from(word(hex)?)),
         32 if hex.is_ascii() => {
             let mut addr = [0; 16];
-            for (i, chunk) in addr.chunks_exact_mut(4).enumerate() {
-                chunk.copy_from_slice(&word(&hex[i * 8..i * 8 + 8])?);
+            for (i, chunk) in addr.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                *chunk = word(&hex[i * 8..i * 8 + 8])?;
             }
             IpAddr::V6(Ipv6Addr::from(addr))
         }

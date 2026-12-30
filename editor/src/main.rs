@@ -22,7 +22,7 @@ fn main() -> glib::ExitCode {
         .application_id("org.a5os.Editor")
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
-    app.connect_startup(|_| a5os_ui::init());
+    app.connect_startup(|_| a5os_appearance::init());
     let windows = Rc::new(RefCell::new(Vec::<Rc<Editor>>::new()));
     app.connect_window_removed(glib::clone!(
         #[strong]
@@ -367,19 +367,20 @@ impl Editor {
             }
         });
         let style = adw::StyleManager::default();
-        let listener = style.connect_dark_notify(glib::clone!(
+        let update = glib::clone!(
             #[weak]
             e,
-            move |_| {
-                e.highlight
-                    .borrow_mut()
-                    .configure(Language::from_name(&e.name()));
-            }
-        ));
-        let listener = Cell::new(Some(listener));
+            move |style: &adw::StyleManager| e.highlight.borrow().update_colors(style)
+        );
+        let listeners = Cell::new(Some([
+            style.connect_dark_notify(update.clone()),
+            style.connect_high_contrast_notify(update),
+        ]));
         e.window.connect_destroy(move |_| {
-            if let Some(id) = listener.take() {
-                style.disconnect(id);
+            if let Some(ids) = listeners.take() {
+                for id in ids {
+                    style.disconnect(id);
+                }
             }
         });
         e.actions(&gutter);

@@ -1,0 +1,11 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="10" y="10" width="108" height="108" rx="30" fill="#31343e"/>
+  <g fill="none" stroke="#f8f8fc" stroke-width="6.2" stroke-linejoin="round">
+    <path id="loop" d="M51 71V44Q51 26 68 26Q79 26 85 38L64 50"/>
+    <use xlink:href="#loop" transform="rotate(60 64 64)"/>
+    <use xlink:href="#loop" transform="rotate(120 64 64)"/>
+    <use xlink:href="#loop" transform="rotate(180 64 64)"/>
+    <use xlink:href="#loop" transform="rotate(240 64 64)"/>
+    <use xlink:href="#loop" transform="rotate(300 64 64)"/>
+  </g>
+</svg>

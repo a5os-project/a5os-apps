@@ -29,6 +29,13 @@ points = {
     "/campus": ("Campus", 69, 0x200),
     "/loft": ("Loft", 55, 0x400),
 }
+after_scan = {
+    "/hall": ("The west wing conference room", 88, 0x500),
+    "/cafe": ("Coffee & Tea <Free>", 75, 0),
+    "/library": ("Library", 46, 0x800),
+    "/courtyard": ("Courtyard", 38, 0x100),
+    "/garden": ("Garden", 17, 0x400),
+}
 
 
 def access_point(obj):
@@ -41,6 +48,7 @@ class Network(dbus.service.Object):
     attempts = 0
     state = 1
     current = "/"
+    last_scan = 1
 
     @method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}")
     def GetManagedObjects(self):
@@ -49,9 +57,32 @@ class Network(dbus.service.Object):
                                       "State": uint(100 if Network.current != "/" else 30),
                                       "AvailableConnections": [path("/saved")]},
                               wireless: {"ActiveAccessPoint": path(Network.current),
+                                         "LastScan": dbus.Int64(Network.last_scan),
                                          "AccessPoints": list(map(path, points))}}}
         objects.update({obj: {ap: access_point(obj)} for obj in points})
         return objects
+
+    @dbus.service.signal(properties, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+
+    @method(wireless, in_signature="a{sv}")
+    def RequestScan(self, options):
+        assert self.__dbus_object_path__ == "/radio" and not options
+        GLib.timeout_add(200, self.scanned)
+
+    def scanned(self):
+        points.update(after_scan)
+        Network.last_scan += 1
+        self.PropertiesChanged(wireless, {"LastScan": dbus.Int64(Network.last_scan)}, [])
+        print("scanned", flush=True)
+        return False
+
+    @method(device)
+    def Disconnect(self):
+        assert self.__dbus_object_path__ == "/radio" and Network.current != "/"
+        Network.current = "/"
+        print("disconnected", flush=True)
 
     @method(properties, in_signature="s", out_signature="a{sv}")
     def GetAll(self, interface):
@@ -118,6 +149,7 @@ class Network(dbus.service.Object):
 
 
 active_object = Network(bus, "/active")
-objects = [Network(bus, obj) for obj in [root, "/org/freedesktop", "/saved", "/new", *points]]
+objects = [Network(bus, obj) for obj in [root, "/org/freedesktop", "/saved", "/new",
+                                         "/radio", *points, *after_scan]]
 print("ready", flush=True)
 GLib.MainLoop().run()

@@ -31,6 +31,7 @@ dependencies = [
 name = "a5os-calculator"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "gtk4",
  "libadwaita",
@@ -50,6 +51,7 @@ dependencies = [
 name = "a5os-disks"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "gtk4",
  "libadwaita",
@@ -59,6 +61,7 @@ dependencies = [
 name = "a5os-editor"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "gtk4",
  "libadwaita",
@@ -90,6 +93,7 @@ dependencies = [
 name = "a5os-monitor"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "crossterm",
  "gtk4",
@@ -104,6 +108,7 @@ dependencies = [
 name = "a5os-player"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "gtk4",
  "libadwaita",
@@ -114,6 +119,7 @@ dependencies = [
 name = "a5os-preview"
 version = "0.1.0"
 dependencies = [
+ "a5os-appearance",
  "a5os-ui",
  "gtk4",
  "libadwaita",
@@ -125,11 +131,13 @@ name = "a5os-settings"
 version = "0.1.0"
 dependencies = [
  "a5os-actions",
+ "a5os-appearance",
  "a5os-clients",
  "a5os-ui",
  "gtk4",
  "libadwaita",
  "libc",
+ "serde_json",
 ]
 
 [[package]]

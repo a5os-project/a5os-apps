@@ -2,14 +2,14 @@
 //! no control can show a state that was not read.
 use super::connection::{self, Kind};
 use super::job::{self, Job, Problem, Step, problem};
+use super::{icon, terminal};
 use crate::widgets::error;
 use a5os_clients::{Catalog, Client, Failure, Host, Origin, Program, SANDBOX, Version};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{
     cell::{Cell, RefCell},
-    ffi::OsStr,
-    path::{Path, PathBuf},
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
 };
@@ -75,6 +75,8 @@ pub struct Entry {
     latest: RefCell<Latest>,
     job: RefCell<Job>,
     checking: Cell<bool>,
+    /// A removal or sign-out is in progress. Read back once it finishes.
+    removing: Cell<bool>,
     check_again: Cell<bool>,
     /// The sign-in terminal is open.
     signing_in: Cell<bool>,
@@ -134,6 +136,8 @@ pub fn row(title: &str, subtitle: &str) -> adw::ActionRow {
 impl Entry {
     pub fn new(host: &Host, catalog: &Arc<Catalog>, client: &Client) -> Rc<Self> {
         let (absent, present) = (row(&client.name, "Checking…"), adw::ExpanderRow::new());
+        absent.add_prefix(&icon(&client.id, 48));
+        present.add_prefix(&icon(&client.id, 48));
         present.set_use_markup(false);
         present.set_title(&client.name);
         present.set_visible(false);
@@ -144,6 +148,7 @@ impl Entry {
             &format!("Sandbox Sign-In of {}", client.name),
             "Still on this computer, although the client is not installed",
         );
+        leftover.add_prefix(&gtk::Image::from_icon_name("changes-prevent-symbolic"));
         leftover.set_visible(false);
         let entry = Rc::new(Self {
             host: host.clone(),
@@ -161,6 +166,7 @@ impl Entry {
             latest: RefCell::new(Latest::Unknown),
             job: RefCell::new(Job::Idle),
             checking: Cell::new(false),
+            removing: Cell::new(false),
             check_again: Cell::new(false),
             signing_in: Cell::new(false),
             changing: Cell::new(false),
@@ -204,12 +210,24 @@ impl Entry {
         button
     }
 
+    pub fn checking(&self) -> bool {
+        self.checking.get()
+    }
+
     /// Read everything again. Requests during a check run once more after it.
     pub fn check(self: &Rc<Self>) {
+        if self.removing.get() {
+            return;
+        }
         if self.checking.replace(true) {
             self.check_again.set(true);
             return;
         }
+        // The last reading may no longer be valid. Keep Cancel available
+        // during an install, including when returning from another page.
+        let running = matches!(*self.job.borrow(), Job::Running { .. });
+        self.set_interactive(running);
+        super::changed();
         let entry = self.clone();
         glib::spawn_future_local(async move {
             loop {
@@ -233,6 +251,7 @@ impl Entry {
                 }
             }
             entry.checking.set(false);
+            entry.set_interactive(true);
             entry.render();
             super::changed();
             entry.check_version();
@@ -371,7 +390,7 @@ impl Entry {
                 )),
                 _ => Job::Idle,
             };
-            entry.set_job(job);
+            *entry.job.borrow_mut() = job;
             entry.check();
         });
     }
@@ -388,22 +407,6 @@ impl Entry {
         }
     }
 
-    /// Opens a terminal with one program and returns when it closes.
-    async fn terminal(&self, program: &Path, args: &[String]) -> Result<(), glib::Error> {
-        let ghostty = self.host.system("/usr/bin/ghostty");
-        let mut argv: Vec<&OsStr> = vec![
-            ghostty.as_os_str(),
-            "--gtk-single-instance=false".as_ref(),
-            "-e".as_ref(),
-            program.as_os_str(),
-        ];
-        argv.extend(args.iter().map(OsStr::new));
-        let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
-        launcher.set_cwd(&self.host.home);
-        launcher.setenv("PATH", self.host.search_path(), true);
-        launcher.spawn(&argv)?.wait_future().await
-    }
-
     fn sign_in(self: &Rc<Self>) {
         if let Some(program) = self.program() {
             self.sign_in_with(program.path, self.client.auth.login.clone());
@@ -415,9 +418,8 @@ impl Entry {
         self.render();
         let entry = self.clone();
         glib::spawn_future_local(async move {
-            let result = entry.terminal(&program, &args).await;
+            let result = terminal::run(&entry.host, &program, &args).await;
             entry.signing_in.set(false);
-            entry.render();
             if let Err(problem) = result
                 && let Some(row) = entry.visible_row()
             {
@@ -433,11 +435,13 @@ impl Entry {
         };
         let entry = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(problem) = entry.terminal(&program.path, &[]).await
+            if let Err(problem) = terminal::run(&entry.host, &program.path, &[]).await
                 && let Some(row) = entry.visible_row()
             {
                 error(&row, "Could not open Ghostty", problem.message());
             }
+            // The client may have signed in or out in this terminal.
+            entry.check();
         });
     }
 
@@ -470,11 +474,11 @@ impl Entry {
         let Some(program) = self.program() else {
             return;
         };
-        self.present.set_sensitive(false);
+        self.begin_removal("Signing out…");
         let (host, client, entry) = (self.host.clone(), self.client.clone(), self.clone());
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || host.sign_out(&client, &program)).await;
-            entry.present.set_sensitive(true);
+            entry.removing.set(false);
             if !matches!(result, Ok(Ok(())))
                 && let Some(row) = entry.visible_row()
             {
@@ -585,23 +589,24 @@ impl Entry {
         );
     }
 
-    /// Until everything is read again, no control may show the old state.
-    fn set_removing(&self, removing: bool) {
-        self.absent.set_sensitive(!removing);
-        self.leftover.set_sensitive(!removing);
-        self.present.set_sensitive(!removing);
-        if removing {
-            self.present.set_subtitle("Removing…");
-        }
+    fn set_interactive(&self, enabled: bool) {
+        self.absent.set_sensitive(enabled);
+        self.leftover.set_sensitive(enabled && !self.checking.get());
+        self.present.set_sensitive(enabled);
+    }
+
+    fn begin_removal(&self, status: &str) {
+        self.removing.set(true);
+        self.set_interactive(false);
+        self.present.set_subtitle(status);
     }
 
     fn remove_sandbox_sign_in(self: &Rc<Self>) {
-        self.set_removing(true);
+        self.begin_removal("Removing…");
         let (host, client, entry) = (self.host.clone(), self.client.clone(), self.clone());
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || host.sandbox_sign_out(&client)).await;
-            entry.set_removing(false);
-            entry.render();
+            entry.removing.set(false);
             if !matches!(result, Ok(Ok(()))) {
                 entry.sign_in_stays("");
             }
@@ -625,7 +630,7 @@ impl Entry {
     /// The sign-in goes only after the client did, so that a client that is
     /// still running loses nothing.
     fn remove(self: &Rc<Self>, sign_in: bool) {
-        self.set_removing(true);
+        self.begin_removal("Removing…");
         let (host, client, entry) = (self.host.clone(), self.client.clone(), self.clone());
         glib::spawn_future_local(async move {
             let work = move || {
@@ -634,8 +639,7 @@ impl Entry {
                 (code, kept)
             };
             let (code, kept) = gio::spawn_blocking(work).await.unwrap_or((-1, false));
-            entry.set_removing(false);
-            entry.render();
+            entry.removing.set(false);
             if code == 0 {
                 *entry.latest.borrow_mut() = Latest::Unknown;
             } else if let Some(row) = entry.visible_row() {
@@ -696,7 +700,7 @@ impl Entry {
             return "Changing the connection…".into();
         }
         if self.signing_in.get() {
-            return "Finish signing in in the terminal".into();
+            return "Finish signing in through Ghostty".into();
         }
         let version = match (found.version, found.signed_in) {
             (Err(Failure::NoResponse), _) | (_, Err(Failure::NoResponse)) => {
@@ -704,11 +708,11 @@ impl Entry {
             }
             (Err(_), _) => return "Does not start".into(),
             (_, Err(_)) => return "Could not read the sign-in state".into(),
-            (Ok(_), Ok(false)) => return "Sign in to use".into(),
+            (Ok(_), Ok(false)) => return "Sign in for terminal use".into(),
             (Ok(version), Ok(true)) => version,
         };
         let state = if version >= self.client.minimum {
-            "Ready"
+            "Signed in"
         } else if self.client.can_ask() {
             "Update needed for Lumen answers"
         } else {
@@ -733,6 +737,11 @@ impl Entry {
         self.absent.set_visible(found.is_none());
         let left = found.is_none() && self.sandbox.get() == Some(Ok(true));
         self.leftover.set_visible(left);
+        self.leftover.set_sensitive(
+            !self.removing.get()
+                && !self.checking.get()
+                && matches!(*self.job.borrow(), Job::Idle | Job::Failed(_)),
+        );
         self.present.set_visible(found.is_some());
         match &*found {
             Some(found) => self.render_present(found),
@@ -744,12 +753,19 @@ impl Entry {
         let add = |button: &gtk::Button| self.absent_buttons.append(button);
         match &*self.job.borrow() {
             Job::Idle => {
-                self.absent.set_subtitle("Not installed");
+                self.absent
+                    .set_subtitle(&format!("{} · Not installed", self.client.provider));
                 add(&self.button("Install…", |entry, _| entry.offer_install()));
             }
-            Job::Resolving => self.absent.set_subtitle("Checking the newest version…"),
+            Job::Resolving => {
+                self.absent.set_subtitle("Checking the newest version…");
+                self.absent_buttons
+                    .append(&gtk::Spinner::builder().spinning(true).build());
+            }
             Job::Running { stage, process, .. } => {
                 self.absent.set_subtitle(stage);
+                self.absent_buttons
+                    .append(&gtk::Spinner::builder().spinning(true).build());
                 add(&self.cancel(process));
                 *self.progress.borrow_mut() = Some(self.absent.clone());
             }
@@ -774,28 +790,27 @@ impl Entry {
         self.present.set_subtitle(&self.status(found));
         let working = self.changing.get()
             || matches!(*self.job.borrow(), Job::Running { .. } | Job::Resolving);
-        if found.signed_in == Ok(false) && !working {
+        if working || self.signing_in.get() {
+            self.present_buttons
+                .append(&gtk::Spinner::builder().spinning(true).build());
+        } else if found.signed_in == Ok(false) {
             let sign_in = self.button("Sign In", |entry, _| entry.sign_in());
-            sign_in.set_sensitive(!self.signing_in.get());
+            sign_in.set_tooltip_text(Some(
+                "Sign in for terminal sessions and desktop connections",
+            ));
             self.present_buttons.append(&sign_in);
-        }
-        for (kind, state) in &found.connections {
-            let row = connection::build(self, &found.program, kind, *state);
-            row.set_sensitive(!working && !self.signing_in.get());
-            self.add_child(&row);
         }
         if self.client.sandbox.is_some() {
             let state = self.sandbox.get();
             let text = match state {
                 None => NO_SANDBOX,
-                Some(Ok(true)) => "Ready. Separate from your own sign-in",
-                Some(Ok(false)) => {
-                    "Needed for answers in Lumen and for sandboxed workspaces. Neither ever sees your own sign-in"
-                }
+                Some(Ok(true)) => "Signed in for Lumen and sandboxed workspaces",
+                Some(Ok(false)) => "Sign in separately for Lumen and sandboxed workspaces",
                 Some(Err(Failure::NoResponse)) => "Did not respond",
                 Some(Err(_)) => "Could not read the sign-in state",
             };
             let row = row("Sandbox Sign-In", text);
+            row.add_prefix(&gtk::Image::from_icon_name("changes-prevent-symbolic"));
             if state == Some(Ok(true)) {
                 row.add_suffix(&self.sandbox_removal());
             }
@@ -811,7 +826,16 @@ impl Entry {
             row.set_sensitive(!working && !self.signing_in.get());
             self.add_child(&row);
         }
+        for (kind, state) in &found.connections {
+            let row = connection::build(self, &found.program, kind, *state);
+            row.set_sensitive(!working && !self.signing_in.get());
+            self.add_child(&row);
+        }
         if let Some(update) = self.update_row(found) {
+            update.add_prefix(&gtk::Image::from_icon_name(
+                "software-update-available-symbolic",
+            ));
+            update.set_sensitive(!self.changing.get() && !self.signing_in.get());
             self.add_child(&update);
         }
         // The buttons wrap below each other in a narrow window.
@@ -830,7 +854,9 @@ impl Entry {
             actions.append(&self.button("Sign Out…", |entry, _| entry.offer_sign_out()));
         }
         if found.program.origin == Origin::Managed {
-            actions.append(&self.button("Remove…", |entry, _| entry.offer_remove()));
+            let remove = self.button("Remove…", |entry, _| entry.offer_remove());
+            remove.add_css_class("error");
+            actions.append(&remove);
         }
         actions.set_sensitive(!working && !self.signing_in.get());
         if actions.first_child().is_some() {

@@ -15,7 +15,7 @@ const OWE_TRANSITION: u32 = 0x1000;
 const SUITE_B: u32 = 0x2000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Security {
+pub(super) enum Security {
     Open,
     EnhancedOpen,
     Personal,
@@ -78,98 +78,159 @@ impl Security {
             _ => false,
         }
     }
+
+    fn description(self, ap: &Values) -> &'static str {
+        let rsn = get::<u32>(ap, "RsnFlags");
+        match self {
+            Self::Personal if rsn & SAE != 0 => "WPA2/WPA3 Personal",
+            Self::Personal if rsn & PSK != 0 => "WPA2 Personal",
+            Self::Enterprise if rsn & SUITE_B != 0 => "WPA3 Enterprise",
+            Self::Enterprise if rsn & EAP != 0 => "WPA2 Enterprise",
+            _ => self.label(),
+        }
+    }
 }
 
-pub(super) fn rows(objects: &Objects, device: &Path, interfaces: &Interfaces) -> Vec<Row> {
+fn signal_icon(strength: u8) -> &'static str {
+    match strength {
+        80.. => "network-wireless-signal-excellent-symbolic",
+        55.. => "network-wireless-signal-good-symbolic",
+        30.. => "network-wireless-signal-ok-symbolic",
+        1.. => "network-wireless-signal-weak-symbolic",
+        _ => "network-wireless-signal-none-symbolic",
+    }
+}
+
+pub(super) struct Radio {
+    device: Path,
+    title: String,
+    last_scan: i64,
+    pub(super) choices: Vec<Rc<Choice>>,
+}
+
+#[derive(PartialEq)]
+pub(super) struct Choice {
+    title: String,
+    description: &'static str,
+    strength: u8,
+    device: Path,
+    pub(super) ap: Path,
+    ssid: Vec<u8>,
+    profiles: Rc<Vec<Path>>,
+    pub(super) security: Security,
+}
+
+pub(super) fn networks(
+    objects: &Objects,
+    device: &Path,
+    interfaces: &Interfaces,
+    multiple: bool,
+) -> (Option<Row>, Radio) {
     let radio = &interfaces[WIFI];
     let properties = &interfaces[DEVICE];
     let state = get::<u32>(properties, "State");
+    let adapter = if multiple {
+        format!(
+            " · {}",
+            display_name(&get::<String>(properties, "Interface"))
+        )
+    } else {
+        String::new()
+    };
+    let profiles = Rc::new(get::<Vec<Path>>(properties, "AvailableConnections"));
+    // The active AP can disappear from scan results while roaming. Never
+    // substitute the strongest AP with the same SSID for the connected one.
     let current = radio
         .get("ActiveAccessPoint")
-        .and_then(Variant::get::<Path>);
-    let profiles = Rc::new(get::<Vec<Path>>(properties, "AvailableConnections"));
+        .and_then(Variant::get::<Path>)
+        .filter(|ap| ap.as_str() != "/")
+        .or_else(|| {
+            let active = properties.get("ActiveConnection")?.get::<Path>()?;
+            objects
+                .get(&active)?
+                .get(ACTIVE)?
+                .get("SpecificObject")?
+                .get()
+        });
+    let mut seen = std::collections::HashSet::new();
+    let connected = (40..=110).contains(&state).then(|| {
+        let (status, label) = match state {
+            100 => ("Connected", "Disconnect"),
+            110 => ("Disconnecting…", ""),
+            _ => ("Connecting…", "Cancel"),
+        };
+        let mut row = Row {
+            title: "Wi-Fi network".into(),
+            detail: format!("{status}{adapter}"),
+            icon: "network-wireless-symbolic",
+            label,
+            action: (state != 110).then(|| Action::Disconnect(device.clone())),
+        };
+        if let Some(ap) = current
+            .as_ref()
+            .and_then(|id| objects.get(id))
+            .and_then(|i| i.get(AP))
+        {
+            let ssid = get::<Vec<u8>>(ap, "Ssid");
+            if ssid.iter().any(|b| *b != 0) {
+                row.title = display_name(&String::from_utf8_lossy(&ssid));
+                seen.insert((ssid, Security::from_ap(ap)));
+            }
+            if let Some(strength) = ap.get("Strength").and_then(Variant::get::<u8>) {
+                row.icon = signal_icon(strength);
+                row.detail.push_str(&format!(" · {strength}%"));
+            }
+            if Security::from_ap(ap) == Security::Open {
+                row.detail.push_str(" · Open");
+            }
+        }
+        row
+    });
+
     let mut networks = get::<Vec<Path>>(radio, "AccessPoints")
         .into_iter()
         .filter_map(|ap| {
             let item = objects.get(&ap)?.get(AP)?;
             let ssid = get::<Vec<u8>>(item, "Ssid");
-            if ssid.is_empty() || ssid.iter().all(|b| *b == 0) {
+            if ssid.iter().all(|b| *b == 0) {
                 return None;
             }
-            let active = Some(&ap) == current.as_ref() && (40..=110).contains(&state);
-            Some((
-                active,
-                get::<u8>(item, "Strength"),
-                ssid,
-                Security::from_ap(item),
-                ap,
-            ))
+            Some((std::cmp::Reverse(get::<u8>(item, "Strength")), ssid, ap))
         })
         .collect::<Vec<_>>();
-    networks.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then(b.1.cmp(&a.1))
-            .then(a.2.cmp(&b.2))
-            .then(a.4.cmp(&b.4))
-    });
-    let mut seen = std::collections::HashSet::new();
-    let mut rows = vec![];
-    for (active, strength, ssid, security, ap) in networks {
+    networks.sort();
+    let mut choices = Vec::new();
+    for (std::cmp::Reverse(strength), ssid, ap) in networks {
+        let item = &objects[&ap][AP];
+        let security = Security::from_ap(item);
         if !seen.insert((ssid.clone(), security)) {
             continue;
         }
-        let title = display_name(&String::from_utf8_lossy(&ssid));
-        let (status, label, action) = match (active, state) {
-            (true, 100) => (
-                "Connected",
-                "Disconnect",
-                Some(Action::Disconnect(device.clone())),
-            ),
-            (true, 110) => ("Disconnecting…", "", None),
-            (true, _) => (
-                "Connecting…",
-                "Cancel",
-                Some(Action::Disconnect(device.clone())),
-            ),
-            _ => (
-                security.label(),
-                "Connect",
-                Some(Action::Join {
-                    device: device.clone(),
-                    ap,
-                    ssid,
-                    profiles: profiles.clone(),
-                    secure: security != Security::Open,
-                }),
-            ),
-        };
-        rows.push(Row {
-            title,
-            detail: format!("{status} · {strength}%"),
-            label,
-            action,
-            icon: match strength {
-                80.. => "network-wireless-signal-excellent-symbolic",
-                55.. => "network-wireless-signal-good-symbolic",
-                30.. => "network-wireless-signal-ok-symbolic",
-                _ => "network-wireless-signal-weak-symbolic",
-            },
-        });
+        choices.push(Rc::new(Choice {
+            title: display_name(&String::from_utf8_lossy(&ssid)),
+            description: security.description(item),
+            strength,
+            device: device.clone(),
+            ap,
+            ssid,
+            profiles: profiles.clone(),
+            security,
+        }));
     }
-    rows.push(Row {
-        title: if rows.is_empty() {
-            "No networks found"
-        } else {
-            "Find Networks"
-        }
-        .into(),
-        detail: get::<String>(properties, "Interface"),
-        icon: "view-refresh-symbolic",
-        label: "Scan",
-        action: Some(Action::Scan(device.clone())),
-    });
-    rows
+    (
+        connected,
+        Radio {
+            device: device.clone(),
+            title: format!("Available Networks{adapter}"),
+            last_scan: get(radio, "LastScan"),
+            choices,
+        },
+    )
 }
+
+#[path = "wifi_picker.rs"]
+mod picker;
+pub(super) use picker::{Picker, update};
 
 fn valid_password(security: Security, value: &str) -> bool {
     match security {
@@ -446,21 +507,18 @@ async fn activate(
     Ok(())
 }
 
-pub(super) async fn connect(panel: &Panel, action: Action) {
-    let Action::Join {
+pub(super) async fn connect(panel: &Panel, selected: &Choice) {
+    let Choice {
+        title: name,
         device,
         ap,
         ssid,
         profiles,
-        secure,
-    } = action
-    else {
-        return;
-    };
-    let name = display_name(&String::from_utf8_lossy(&ssid));
+        ..
+    } = selected;
     // Recheck the selected access point before choosing a password flow.
     let properties = panel
-        .call(&ap, PROPERTIES, "GetAll", Some((AP,).to_variant()))
+        .call(ap, PROPERTIES, "GetAll", Some((AP,).to_variant()))
         .await
         .ok()
         .and_then(|v| v.get::<(Values,)>().map(|(ap,)| ap))
@@ -469,8 +527,8 @@ pub(super) async fn connect(panel: &Panel, action: Action) {
     if !panel.group.is_mapped() {
         return;
     }
-    if get::<Vec<u8>>(&properties, "Ssid") != ssid || secure != (security != Security::Open) {
-        error(&panel.group, &name, UNAVAILABLE);
+    if get::<Vec<u8>>(&properties, "Ssid") != *ssid || selected.security != security {
+        error(&panel.group, name, UNAVAILABLE);
         return;
     }
     let mut saved = None;
@@ -499,7 +557,7 @@ pub(super) async fn connect(panel: &Panel, action: Action) {
     if saved.is_none() && unreadable && panel.group.is_mapped() {
         error(
             &panel.group,
-            &name,
+            name,
             "Couldn’t check saved networks. Refresh the list and try again.",
         );
         return;
@@ -509,7 +567,7 @@ pub(super) async fn connect(panel: &Panel, action: Action) {
         let prompt = saved.is_none() && matches!(security, Security::Personal | Security::Sae);
         if !prompt
             && let Some(detail) = failure
-            && choice(&name, detail, "Try Again")
+            && choice(name, detail, "Try Again")
                 .choose_future(Some(&panel.group))
                 .await
                 != "join"
@@ -517,18 +575,18 @@ pub(super) async fn connect(panel: &Panel, action: Action) {
             return;
         }
         let args = if let Some(profile) = saved {
-            (profile, &device, &ap).to_variant()
+            (profile, device, ap).to_variant()
         } else {
             let mut settings = Interfaces::new();
             if prompt {
-                let Some(credentials) = password(panel, &name, security, failure).await else {
+                let Some(credentials) = password(panel, name, security, failure).await else {
                     return;
                 };
                 settings.insert(SECURITY.into(), credentials);
             } else if security == Security::Open
                 && failure.is_none()
                 && choice(
-                    &name,
+                    name,
                     "This network is open. People nearby may be able to see unencrypted traffic.",
                     "Connect",
                 )
@@ -548,16 +606,16 @@ pub(super) async fn connect(panel: &Panel, action: Action) {
                 Values::from([("ssid".into(), ssid.to_variant())]),
             );
             let options = Values::from([("persist".into(), "volatile".to_variant())]);
-            (settings, &device, &ap, options).to_variant()
+            (settings, device, ap, options).to_variant()
         };
         if !panel.group.is_mapped() {
             return;
         }
-        match activate(panel, &name, saved.is_some(), args).await {
+        match activate(panel, name, saved.is_some(), args).await {
             Ok(()) => return,
             Err(e @ (DENIED | UNAVAILABLE)) => {
                 if panel.group.is_mapped() {
-                    error(&panel.group, &name, e);
+                    error(&panel.group, name, e);
                 }
                 return;
             }

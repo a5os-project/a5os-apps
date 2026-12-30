@@ -34,6 +34,8 @@ and the current built-in background in temporary files on the user’s
 cache filesystem. The picker maps the pixels while open and releases
 them when closed. The files have no names and disappear when the service
 stops. If the cache is unavailable, the picker loads the original images.
+After a package update the waiting picker replaces itself with the new
+version the next time it opens.
 Personal pictures are read on demand and stay out of this cache.
 
 To skip preparation and launch on demand, run
@@ -42,12 +44,24 @@ Use `systemctl --user unmask a5os-wallpaper.service` to restore preparation
 at the next sign-in.
 
 - **Appearance** controls style, accent color and animations. The Light and
-  Dark cards reflect the built-in pictures chosen in the picker.
+  Dark cards show a sample window over each selected built-in wallpaper.
+  You can use the same picture for both styles. Select a desktop swatch or
+  choose the multicolor swatch to open **Custom Accent**. Drag across the
+  color field, adjust the hue slider or enter a three- or six-digit hex code.
+  Settings previews the color until you choose **Apply** or press **Esc**.
+  A5OS apps use that color and adjust text contrast as needed. GNOME Shell
+  and apps that follow its palette use the closest preset. High Contrast
+  takes precedence. Select the custom swatch again to edit it.
   Under **Desktop Controls**, switch the top bar, Control Center, calendar,
   workspace overview, tiling, window switcher, overlays and power menu
   on or off independently for your account. **Desktop and Dialogs** controls
   desktop actions, drive notifications and system prompt styling.
-- **Dock** sets the edge, 16–44 px icon limit, opacity and hiding behavior.
+  **Auto-hide Top Bar** gives windows the full work area. Move the pointer
+  to the top edge to reveal the bar. Privacy alerts and agent requests
+  keep it visible until they clear.
+- **Dock** previews the edge, 16–44 px icon limit and opacity. Adjust hiding,
+  edge reveal, hide delay, slide duration, progress, notification counts and
+  urgent app indicators. Reset restores dock defaults and keeps pinned apps.
 - **Workspaces** switches between fixed and dynamic workspaces and chooses
   which displays participate. Under **Window Tiling**, select a default
   layout to rearrange existing tiles. Its preview follows the layout, gaps,
@@ -62,7 +76,8 @@ at the next sign-in.
   during drags. **Focus Border** sets the width from 0 (hidden) to 4 pixels
   and controls animation and visibility on maximized windows.
 - **Super+K** opens [Shortcuts](https://github.com/a5os-project/a5os/blob/main/docs/shortcuts.md).
-  Start typing an action or key combination to filter the list. For example,
+  Expand a group to see the keys for each action. Type a group, action or
+  key combination to filter the list. For example,
   search for **width** or **Super+Ctrl+L**. Press **Enter** to edit the first
   matching shortcut. Press the new combination, then **Enter** to set it
   or **Escape** to cancel. Clear the search to restore open groups.
@@ -71,8 +86,9 @@ at the next sign-in.
   preserves additional bindings.
   Disable clears the action and Reset restores the schema default. Terminal
   switches add or remove only Super+Enter and F12.
-- **Connections** manages Ethernet and Wi-Fi with NetworkManager. Select
-  a nearby network, confirm an open connection or enter a personal password.
+- **Connections** shows the current connection separately from nearby
+  Wi-Fi networks. Scan again or use search when eight or more choices appear.
+  Select a network, then confirm an open connection or enter a password.
   Settings sends credentials directly to NetworkManager. New profiles are
   private to the account and saved after a successful connection. Existing
   profiles use the system secret agent. Enterprise networks may require
@@ -86,24 +102,30 @@ at the next sign-in.
   to adjust automatic connection, metering, IPv4 and IPv6 default routes and
   additional DNS servers where supported. Enter addresses separated by
   commas. DNS-over-TLS and legacy DNS fields are left untouched.
-- **Displays** sets resolution, refresh rate and scale. On extended desktops
-  choose the primary display, arrange screens side by side or stacked, and
-  move a display to the start of the row or column. The preview shows the
-  pending layout. Mutter handles timed confirmation and rollback. Mirrored
-  layouts are read-only.
+  **Tailscale** shows your connection, tailnet and device addresses. It uses
+  the installed Tailscale client and local daemon. Choose **Sign In** to
+  authenticate in your browser, then refresh. **Connect** and **Disconnect**
+  use the client's existing configuration.
+- **Displays** sets resolution, refresh rate, scale and the primary screen.
+  Drag monitors in the preview to arrange them. With the preview focused,
+  press **Space** to select a monitor, use the arrows to move it and hold
+  **Shift** to fine-tune its position. You can also stack displays, place
+  them side by side or mirror compatible screens. **Reset** discards pending
+  changes. After **Apply**, confirm the layout before the countdown ends
+  or Mutter restores the last configuration.
+  Switch to **Color** to enable color management
+  and choose the default ICC profile for a device.
 - **Hardware** includes sound, text size, power and input controls.
-  Volume changes use WirePlumber.
-- **Printers** lists configured CUPS queues, sets the current user's default
-  and lets them review and cancel their own pending jobs.
-- **Color** enables or disables color management for a device and sets its
-  default from assigned ICC profiles.
-- **Users** edits account display names. Administrators can change another
-  local user's role after confirmation. AccountsService handles authorization.
+  Volume changes use WirePlumber. Switch to **Printers** to choose a default
+  CUPS queue, review pending jobs and cancel your own jobs.
 - **Language & Region** chooses the current user's login language and regional
   formats from installed UTF-8 locales. Sign out and back in to apply.
 - **Default Apps** lists installed handlers for individual document, media and
   link types. A selection updates that type for the current account only.
-- **AI** chooses who answers `?` questions in Lumen. Nobody is chosen until
+- **AI** shows client icons, installation and sign-in status for Claude Code
+  and Codex. Refresh to check for changes made outside Settings. Antigravity
+  (AGY) is installed separately and opens in Terminal when available.
+  Choose who answers `?` questions in Lumen. Nobody is chosen until
   you pick a client. The page also installs Claude Code or Codex after npm
   confirms the signature, signs in through the client's own command in Ghostty
   and updates or removes the copies A5OS installed. Copies from the vendor's
@@ -130,7 +152,9 @@ at the next sign-in.
   Use **Software** for Flathub apps, including Chromium, and **Firmware**
   for supported devices. See [update paths](https://github.com/a5os-project/a5os/blob/main/docs/updates.md#choose-the-right-updater).
 - **Developer** lists installed tools and lets you copy workspace commands.
-  **About** shows A5OS Horizon and local system details.
+- **About** shows the computer model and A5OS release with processor, memory,
+  graphics, storage, architecture and kernel details where available. Choose
+  **Copy System Details** to share the summary.
 
 ## Desktop integration
 
@@ -144,7 +168,7 @@ Use `a5os-settings background`, `a5os-settings dock`, `a5os-settings network`,
 `a5os-settings applications` or `a5os-settings system about` to open a section.
 A second invocation switches the existing window. The [route table](src/activation.rs)
 maps related Shell requests to the nearest supported section. Try
-`display`, `bluetooth`, `vpn`, `printers`, `color`, `users`, `region` or `keyboard`.
+`display`, `bluetooth`, `vpn`, `tailscale`, `printers`, `color`, `region` or `keyboard`.
 The app does not create VPN profiles, provision printers, create or delete
 users, install language packs or calibrate displays.
 
@@ -154,6 +178,11 @@ AccountsService, colord, `locale` from libc-bin and CUPS client tools
 queue operations. Missing services leave other panels usable.
 
 ## Development
+
+Development builds compile the custom accent schema automatically. The
+desktop package installs it for release builds. For a standalone release
+build, set `GSETTINGS_SCHEMA_DIR` to a directory containing the compiled
+[appearance schema](../appearance/org.a5os.appearance.gschema.xml).
 
 From the repository’s `apps` directory on Debian 14 with GNOME, run
 
@@ -170,8 +199,8 @@ cargo test --locked -p a5os-settings \
 The test runner uses Xvfb, a private D-Bus session, a temporary home,
 in-memory GSettings and the checkout’s A5OS schemas, including `org.a5os.dock`.
 It also requires the GNOME schemas. The GTK test checks live bindings,
-all dock edges, hiding, workspace count, custom shortcut preservation and
-missing schema handling. Plain `cargo test` skips the graphical test.
+the accent palette, desktop switches, dock edges, hiding, workspace count,
+custom shortcut preservation and missing schema handling. Plain `cargo test` skips the graphical test.
 
 For an isolated manual check, run
 `settings/tests/session.sh target/debug/a5os-settings` with the correct
@@ -210,9 +239,9 @@ terminal. Set `A5OS_CAPTURES` to an absolute directory to keep a picture of
 each state in light, dark and high contrast at both widths.
 
 The service runner uses the private session bus for system calls and substitutes
-temporary CUPS, locale and nmcli commands. It exercises display placement,
+temporary CUPS, locale, Tailscale and nmcli commands. It exercises display placement,
 scaling and simulated rollback, pairing, VPN activation and deactivation,
-metering, DNS, account edits, locale changes, ICC profile selection,
+metering, DNS, Tailscale connection changes, locale changes, ICC profile selection,
 authorization failure, printer defaults and job cancellation. It does not
 test real authorization agents, physical devices or Mutter's countdown.
 

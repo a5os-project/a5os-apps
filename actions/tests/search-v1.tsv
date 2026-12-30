@@ -13,23 +13,25 @@ power	hardware	power	Setup
 sound	hardware	sound	Setup
 notifications	privacy	notifications	Setup
 meddelelser	privacy	privacy	Setup
-printer	printers	printers	Setup
-print	printers	printers	Setup
-imprimante	printers	printers	Setup
-Drucker	printers	printers	Setup
-Colour	color	color	Setup
+printer	hardware	printers	Setup
+print	hardware	printers	Setup
+imprimante	hardware	printers	Setup
+Drucker	hardware	printers	Setup
+Colour	display	color	Setup
 display	display	display	Setup
 skærm	display	display	Setup
 keyboard	shortcuts	keyboard	Setup
 wireguard	vpn	vpn	Setup
+tailscale	vpn	tailscale	Setup
 language	region	region	Setup
 default apps	applications	applications	Setup
 ai	ai	ai	Setup
 agents	ai	ai	Setup
 assistant	ai	ai	Setup
+AGY	ai	ai	Setup
 Claude	ai	ai	Setup
 codex	ai	ai	Setup
-accounts	users	users	Setup
+accounts	system	system	Setup
 accessibility	system	system	Setup
 developer	developer	developer	Setup
 top bar	appearance	appearance	Style

@@ -4,7 +4,7 @@ use crate::widgets::{group, settings, switch};
 use adw::prelude::*;
 
 const DISABLED: &str = "disabled-extensions";
-const COMPONENTS: &[(&str, &str, &str)] = &[
+pub(super) const COMPONENTS: &[(&str, &str, &str)] = &[
     (
         "panel@a5os",
         "Top Bar",
@@ -59,7 +59,6 @@ const COMPONENTS: &[(&str, &str, &str)] = &[
 
 pub(super) fn controls(page: &adw::PreferencesPage) {
     let section = group(page, "Desktop Controls");
-    section.set_description(Some("Choose which controls are active for this account."));
     let Some(prefs) = settings(&section, "org.gnome.shell", &[DISABLED]) else {
         return;
     };
@@ -93,7 +92,7 @@ pub(super) fn controls(page: &adw::PreferencesPage) {
                 &panel,
                 "auto-hide",
                 "Auto-hide Top Bar",
-                "Move the pointer to the top edge to reveal the bar",
+                "Move the pointer to the top edge to reveal the bar. Privacy alerts and agent requests keep it visible.",
             );
             row.bind_property("active", &hide, "sensitive")
                 .sync_create()

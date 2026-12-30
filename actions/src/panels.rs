@@ -24,6 +24,18 @@ pub enum Rank {
 
 impl Panel {
     pub fn route(&self, query: &str) -> Option<&'static str> {
+        // Preserve the destination of searches for the nested device pages.
+        match (self.id, query) {
+            ("display", "colour" | "calibration" | "icc" | "colord" | "color management") => {
+                return Some("color");
+            }
+            (
+                "hardware",
+                "printer" | "print" | "printing" | "imprimante" | "drucker" | "cups"
+                | "print queue",
+            ) => return Some("printers"),
+            _ => {}
+        }
         std::iter::once(self.id)
             .chain(self.routes.iter().copied())
             .find(|name| *name == query)
@@ -64,7 +76,7 @@ pub const APPEARANCE: Panel = Panel {
         "desktop controls",
         "theme",
     ],
-    keywords: "light dark style accent color theme animation top bar desktop controls control center calendar notifications overview switcher system overlays power menu edge snapping tiling",
+    keywords: "light dark style accent custom color hex theme animation top bar desktop controls control center calendar notifications overview switcher system overlays power menu edge snapping tiling",
 };
 
 pub const DOCK: Panel = Panel {
@@ -73,7 +85,7 @@ pub const DOCK: Panel = Panel {
     id: "dock",
     routes: &[],
     aliases: &["favorites", "favourites"],
-    keywords: "desktop position edge left top right bottom size icons opacity autohide auto-hide smart hide favorites pins",
+    keywords: "desktop position edge left top right bottom size icons opacity autohide auto-hide smart hide favorites pins delay slide duration indicators badges progress counts urgent",
 };
 
 pub const WORKSPACES: Panel = Panel {
@@ -124,25 +136,25 @@ pub const VPN: Panel = Panel {
     name: "VPN & Networks",
     icon: "network-vpn-symbolic",
     id: "vpn",
-    routes: &["network-profiles"],
+    routes: &["network-profiles", "tailscale"],
     aliases: &["wireguard", "vpn and networks"],
-    keywords: "saved connections advanced network profiles dns metered routes wireguard ipv4 ipv6",
+    keywords: "saved connections advanced network profiles dns metered routes wireguard ipv4 ipv6 tailscale tailnet",
 };
 
 pub const DISPLAY: Panel = Panel {
     name: "Displays",
     icon: "video-display-symbolic",
     id: "display",
-    routes: &["displays"],
+    routes: &["displays", "color"],
     aliases: &["resolution", "monitor", "screen scale", "skærm"],
-    keywords: "screen scale monitor resolution placement primary layout",
+    keywords: "screen scale monitor resolution placement primary layout arrange monitors mirror refresh rate color colour icc profile calibration colord",
 };
 
 pub const HARDWARE: Panel = Panel {
     name: "Hardware",
     icon: "preferences-system-devices-symbolic",
     id: "hardware",
-    routes: &["sound", "mouse", "wacom", "power"],
+    routes: &["sound", "mouse", "wacom", "power", "printers"],
     aliases: &[
         "volume",
         "audio",
@@ -151,25 +163,7 @@ pub const HARDWARE: Panel = Panel {
         "battery",
         "pegefelt",
     ],
-    keywords: "screen text size sound audio volume microphone keyboard mouse touchpad power battery percentage",
-};
-
-pub const PRINTERS: Panel = Panel {
-    name: "Printers",
-    icon: "printer-symbolic",
-    id: "printers",
-    routes: &[],
-    aliases: &["printer", "print", "printing", "imprimante", "drucker"],
-    keywords: "cups print queue jobs cancel",
-};
-
-pub const COLOR: Panel = Panel {
-    name: "Color",
-    icon: "preferences-color-symbolic",
-    id: "color",
-    routes: &[],
-    aliases: &["colour", "calibration"],
-    keywords: "icc profile calibration colord display printer",
+    keywords: "screen text size sound audio volume microphone keyboard mouse touchpad power battery percentage printers printing cups print queue jobs cancel",
 };
 
 pub const APPLICATIONS: Panel = Panel {
@@ -186,8 +180,15 @@ pub const AI: Panel = Panel {
     icon: "chat-message-new-symbolic",
     id: "ai",
     routes: &[],
-    aliases: &["agents", "assistant", "claude", "codex"],
-    keywords: "ask artificial intelligence clients claude code codex anthropic openai mcp permissions sign in install update",
+    aliases: &[
+        "agents",
+        "assistant",
+        "claude",
+        "codex",
+        "agy",
+        "antigravity",
+    ],
+    keywords: "ask artificial intelligence clients claude code codex agy antigravity anthropic openai mcp permissions sign in install update",
 };
 
 pub const PRIVACY: Panel = Panel {
@@ -197,15 +198,6 @@ pub const PRIVACY: Panel = Panel {
     routes: &["notifications", "search", "wellbeing"],
     aliases: &["notification", "banners", "meddelelser"],
     keywords: "permissions notifications banners security lock location history camera microphone",
-};
-
-pub const USERS: Panel = Panel {
-    name: "Users",
-    icon: "system-users-symbolic",
-    id: "users",
-    routes: &[],
-    aliases: &["user", "accounts", "user accounts", "brugere"],
-    keywords: "user accounts local role administrator password name",
 };
 
 pub const REGION: Panel = Panel {
@@ -227,9 +219,10 @@ pub const SYSTEM: Panel = Panel {
         "accessibility",
         "date and time",
         "online accounts",
+        "accounts",
         "screen reader",
     ],
-    keywords: "password users online accounts date time clock seconds weekday accessibility contrast screen reader",
+    keywords: "password online accounts date time clock seconds weekday accessibility contrast screen reader",
 };
 
 pub const UPDATES: Panel = Panel {
@@ -261,7 +254,7 @@ pub const ABOUT: Panel = Panel {
     id: "about",
     routes: &[],
     aliases: &["about a5os", "system information"],
-    keywords: "system information a5os horizon debian version kernel processor cpu memory ram architecture",
+    keywords: "system information a5os horizon version kernel processor cpu memory ram architecture graphics gpu hardware storage",
 };
 
 /// Every page of Settings, in sidebar order. Agents may open these by ID.
@@ -275,12 +268,9 @@ pub const ALL: &[&Panel] = &[
     &VPN,
     &DISPLAY,
     &HARDWARE,
-    &PRINTERS,
-    &COLOR,
     &APPLICATIONS,
     &AI,
     &PRIVACY,
-    &USERS,
     &REGION,
     &SYSTEM,
     &UPDATES,

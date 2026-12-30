@@ -2,7 +2,7 @@
 //! so browsing shows exactly what the desktop will do.
 use super::uri;
 use gtk::{gdk, gio, glib, graphene, gsk, prelude::*, subclass::prelude::*};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -304,6 +304,7 @@ mod imp {
         pub(super) vertices: Cell<u32>,
         pub(super) drawn: Cell<bool>,
         pub(super) ticking: RefCell<Option<gtk::TickCallbackId>>,
+        pub(super) card: OnceCell<gtk::WidgetPaintable>,
     }
 
     #[glib::object_subclass]
@@ -376,6 +377,10 @@ mod imp {
 
     impl Live {
         pub(super) fn tick(&self, now: i64) {
+            let live = self.obj();
+            if self.drawn.get() && live.card().widget().is_none() {
+                live.card().set_widget(Some(&*live));
+            }
             let Some(look) = self.look.get() else { return };
             let elapsed = now - self.last.get();
             if elapsed < FRAME_US {
@@ -493,6 +498,7 @@ impl Live {
         // An idle picker must not keep the frame clock running.
         if scene.is_none() {
             imp.drawn.set(false);
+            self.card().set_widget(gtk::Widget::NONE);
             if let Some(tick) = imp.ticking.take() {
                 tick.remove();
             }
@@ -508,8 +514,16 @@ impl Live {
     }
 
     /// False until a frame is ready, and whenever GL is unavailable.
-    pub(super) fn is_drawn(&self) -> bool {
+    #[cfg(test)]
+    fn is_drawn(&self) -> bool {
         self.is_visible() && self.imp().drawn.get()
+    }
+
+    /// The moving picture for the card in the center, once there is one.
+    pub(super) fn card(&self) -> &gtk::WidgetPaintable {
+        self.imp()
+            .card
+            .get_or_init(|| gtk::WidgetPaintable::new(gtk::Widget::NONE))
     }
 }
 

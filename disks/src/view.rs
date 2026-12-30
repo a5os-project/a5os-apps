@@ -350,8 +350,7 @@ impl Window {
             .maximum_size(850)
             .child(&page)
             .build();
-        self.page.set_child(Some(&clamp));
-        self.page.vadjustment().set_value(0.);
+        self.display(Some(&d.id), &clamp);
         // Show the map immediately. Probe mounted filesystems one at a time
         // and drop outstanding GIO work whenever the selection changes.
         self.queries.replace(queries.into());

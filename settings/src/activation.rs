@@ -4,13 +4,18 @@ use super::SECTIONS;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-pub fn section(panel: &str, detail: Option<&str>) -> usize {
-    let route = match (panel, detail) {
-        ("system", Some(name @ ("about" | "users" | "region"))) => name,
+pub fn route<'a>(panel: &'a str, detail: Option<&'a str>) -> &'a str {
+    match (panel, detail) {
+        ("system", Some(name @ ("about" | "region"))) => name,
         ("network", Some("vpn")) => "vpn",
+        ("display", Some("color")) => "color",
+        ("hardware", Some("printers")) => "printers",
         ("wallpaper", _) => "appearance",
         _ => panel,
-    };
+    }
+}
+
+pub fn section(route: &str) -> usize {
     SECTIONS
         .iter()
         .position(|s| s.panel.route(route).is_some())
@@ -35,7 +40,7 @@ pub fn compatibility(app: &adw::Application) {
         move |_, arg| {
             if let Some((panel, args)) = arg.and_then(|a| a.get::<(String, Vec<glib::Variant>)>()) {
                 let detail = args.first().and_then(|v| v.str());
-                super::activate(&app, section(&panel, detail));
+                super::activate(&app, route(&panel, detail));
             }
         }
     ));
@@ -62,16 +67,16 @@ mod tests {
             ("vpn", None, "VPN & Networks"),
             ("network", Some("vpn"), "VPN & Networks"),
             ("display", None, "Displays"),
-            ("color", None, "Color"),
-            ("printers", None, "Printers"),
+            ("color", None, "Displays"),
+            ("printers", None, "Hardware"),
             ("region", None, "Language & Region"),
-            ("system", Some("users"), "Users"),
+            ("tailscale", None, "VPN & Networks"),
             ("bluetooth", None, "Bluetooth"),
             ("wifi", None, "Connections"),
             ("sound", None, "Hardware"),
             ("applications", None, "Default Apps"),
         ] {
-            assert_eq!(SECTIONS[section(panel, detail)].panel.name, name);
+            assert_eq!(SECTIONS[section(route(panel, detail))].panel.name, name);
         }
     }
 }

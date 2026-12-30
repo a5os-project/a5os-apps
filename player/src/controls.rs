@@ -8,7 +8,7 @@ use gtk::{
 };
 
 pub struct Controls {
-    pub bar: gtk::Box,
+    pub bar: gtk::Revealer,
     seek: gtk::Scale,
     elapsed: gtk::Label,
     total: gtk::Label,
@@ -46,11 +46,7 @@ impl Controls {
 
         let row = gtk::CenterBox::new();
         let audio = gtk::Box::new(Horizontal, 0);
-        let mute = action(
-            "audio-volume-high-symbolic",
-            "Mute (M)",
-            Player::toggle_mute,
-        );
+        let mute = action("audio-volume-high-symbolic", "Mute (M)", "win.mute");
         let volume = gtk::Scale::with_range(Horizontal, 0., 100., 1.);
         volume.set_width_request(78);
         volume.update_property(&[gtk::accessible::Property::Label("Volume")]);
@@ -63,11 +59,7 @@ impl Controls {
         row.set_start_widget(Some(&audio));
 
         let transport = gtk::Box::new(Horizontal, 6);
-        let play = action(
-            "media-playback-start-symbolic",
-            "Play (Space)",
-            Player::toggle,
-        );
+        let play = action("media-playback-start-symbolic", "Play (Space)", "win.play");
         play.set_css_classes(&[
             "circular",
             "suggested-action",
@@ -76,14 +68,14 @@ impl Controls {
         ]);
         transport.append(&action(
             "media-seek-backward-symbolic",
-            "Back 10 seconds (←)",
-            |p| p.jump(-10.),
+            "Seek Back 10 Seconds (←)",
+            "win.back",
         ));
         transport.append(&play);
         transport.append(&action(
             "media-seek-forward-symbolic",
-            "Forward 10 seconds (→)",
-            |p| p.jump(10.),
+            "Seek Forward 10 Seconds (→)",
+            "win.forward",
         ));
         row.set_center_widget(Some(&transport));
 
@@ -94,7 +86,7 @@ impl Controls {
         row.set_end_widget(Some(&options));
         bar.append(&row);
         Self {
-            bar,
+            bar: a5os_appearance::motion::revealer(&bar, gtk::RevealerTransitionType::SlideUp),
             seek,
             elapsed,
             total,
@@ -125,7 +117,7 @@ impl Controls {
     }
 
     pub fn set_visible(&self, visible: bool) {
-        self.bar.set_visible(visible);
+        self.bar.set_reveal_child(visible);
         if !visible {
             self.hide_preview();
         }
@@ -187,7 +179,7 @@ fn seek_preview(overlay: &gtk::Overlay, seek: &gtk::Scale) -> gtk::Label {
         let fraction = ((x - rect.x() as f64) / rect.width().max(1) as f64).clamp(0., 1.);
         let from_start = if rtl { 1. - fraction } else { fraction };
         active(|p| {
-            p.feedback.set_visible(false);
+            p.feedback.set_reveal_child(false);
             let label = &p.controls.preview;
             // The pointer can grab the thumb off-center. Keep its time
             // accurate when the drag ends without another motion event.
@@ -217,18 +209,22 @@ fn seek_preview(overlay: &gtk::Overlay, seek: &gtk::Scale) -> gtk::Label {
 }
 
 fn shortcuts_menu() -> gtk::MenuButton {
-    let button = a5os_ui::menu_button("input-keyboard-symbolic", "Keyboard shortcuts (Ctrl+/)");
+    let button = a5os_ui::menu_button(
+        "input-keyboard-symbolic",
+        "Show Keyboard Shortcuts (Ctrl+/)",
+    );
     let list = gtk::Box::new(Vertical, 6);
     list.set_margin_start(8);
     list.set_margin_end(8);
     list.set_margin_top(6);
     list.set_margin_bottom(6);
-    let heading = gtk::Label::new(Some("Keyboard shortcuts"));
+    let heading = gtk::Label::new(Some("Keyboard Shortcuts"));
     heading.add_css_class("heading");
     list.append(&heading);
     for (name, keys) in [
         ("Play or pause", "space"),
         ("Seek 10 seconds", "Left Right"),
+        ("Go to start", "Home"),
         ("Jump to 0–90%", "0...9"),
         ("Volume", "Down Up"),
         ("Mute", "m"),
@@ -237,6 +233,7 @@ fn shortcuts_menu() -> gtk::MenuButton {
         ("Fullscreen", "f"),
         ("Leave view", "Escape"),
         ("Open media", "<Control>o"),
+        ("Quit", "<Control>q"),
     ] {
         let row = gtk::Box::new(Horizontal, 20);
         let label = gtk::Label::builder()
@@ -245,7 +242,7 @@ fn shortcuts_menu() -> gtk::MenuButton {
             .hexpand(true)
             .build();
         row.append(&label);
-        row.append(&gtk::ShortcutLabel::new(keys));
+        row.append(&adw::ShortcutLabel::new(keys));
         list.append(&row);
     }
     let scroll = gtk::ScrolledWindow::builder()
@@ -261,7 +258,10 @@ fn shortcuts_menu() -> gtk::MenuButton {
 }
 
 fn subtitles_menu() -> gtk::MenuButton {
-    let subs = a5os_ui::menu_button("media-view-subtitles-symbolic", "Subtitles (S)");
+    let subs = a5os_ui::menu_button(
+        "media-view-subtitles-symbolic",
+        "Choose Subtitles (S to toggle)",
+    );
     let popover = gtk::Popover::new();
     popover.add_css_class("a5os-popover");
     popover.add_css_class("a5os-actions");

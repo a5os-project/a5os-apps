@@ -13,6 +13,7 @@ mod services;
 mod system;
 mod widgets;
 
+use a5os_appearance::motion;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
@@ -59,14 +60,6 @@ const SECTIONS: &[Section] = &[
         populate: hardware::hardware,
     },
     Section {
-        panel: &routes::PRINTERS,
-        populate: peripherals::printers,
-    },
-    Section {
-        panel: &routes::COLOR,
-        populate: peripherals::color,
-    },
-    Section {
         panel: &routes::APPLICATIONS,
         populate: handlers::defaults,
     },
@@ -77,10 +70,6 @@ const SECTIONS: &[Section] = &[
     Section {
         panel: &routes::PRIVACY,
         populate: system::privacy,
-    },
-    Section {
-        panel: &routes::USERS,
-        populate: accounts::users,
     },
     Section {
         panel: &routes::REGION,
@@ -104,22 +93,60 @@ const SECTIONS: &[Section] = &[
     },
 ];
 
-fn display(split: &adw::NavigationSplitView, index: usize) {
+fn section_view(index: usize, route: &str) -> adw::ToolbarView {
     let section = &SECTIONS[index];
-    let page = adw::PreferencesPage::new();
-    page.add_css_class("settings-page");
-    (section.populate)(&page);
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page));
-    split.set_content(Some(&adw::NavigationPage::new(&view, section.panel.name)));
-    split.set_show_content(true);
+    let build = |populate: fn(&adw::PreferencesPage)| {
+        let page = adw::PreferencesPage::new();
+        page.add_css_class("settings-page");
+        populate(&page);
+        page
+    };
+
+    // Load only the selected service, including on direct launches and search.
+    let secondary: fn(&adw::PreferencesPage);
+    let (main, other, target) = match section.panel.id {
+        "display" => {
+            secondary = peripherals::color;
+            ("Monitors", "Color", "color")
+        }
+        "hardware" => {
+            secondary = peripherals::printers;
+            ("Devices", "Printers", "printers")
+        }
+        _ => {
+            view.set_content(Some(&build(section.populate)));
+            return view;
+        }
+    };
+    let tabs = adw::ToggleGroup::builder()
+        .homogeneous(true)
+        .halign(gtk::Align::Center)
+        .margin_bottom(6)
+        .build();
+    for title in [main, other] {
+        tabs.add(adw::Toggle::builder().label(title).build());
+    }
+    view.add_top_bar(&tabs);
+    let pages = [section.populate, secondary];
+    let selected = usize::from(section.panel.route(route) == Some(target));
+    tabs.set_active(selected as u32);
+    let content = motion::page_stack();
+    content.add_child(&build(pages[selected]));
+    view.set_content(Some(&content));
+    tabs.connect_active_notify(move |tabs| {
+        if let Some(&populate) = pages.get(tabs.active() as usize) {
+            motion::replace_page(&content, &build(populate), true);
+        }
+    });
+    view
 }
 
-fn activate(app: &adw::Application, index: usize) {
+fn activate(app: &adw::Application, route: &str) {
     if let Some(window) = app.active_window() {
         window
-            .activate_action("win.section", Some(&(index as u32).to_variant()))
+            .activate_action("win.section", Some(&route.to_variant()))
             .ok();
         window.present();
         return;
@@ -155,6 +182,7 @@ fn activate(app: &adw::Application, index: usize) {
         .margin_top(6)
         .margin_bottom(6)
         .build();
+    search.update_property(&[gtk::accessible::Property::Label("Search settings")]);
     sidebar.add_top_bar(&search);
     let list = gtk::ListBox::builder()
         .css_classes(["navigation-sidebar"])
@@ -186,14 +214,31 @@ fn activate(app: &adw::Application, index: usize) {
             .build(),
     ));
     split.set_sidebar(Some(&adw::NavigationPage::new(&sidebar, "Settings")));
-    list.connect_row_activated(glib::clone!(
+    let content = motion::page_stack();
+    let page = adw::NavigationPage::new(&content, "Settings");
+    split.set_content(Some(&page));
+    let display = glib::clone!(
         #[weak]
         split,
+        move |index: usize, route: &str| {
+            let view = section_view(index, route);
+            page.set_title(SECTIONS[index].panel.name);
+            // NavigationSplitView already animates forwards and back on small screens.
+            let animate = !split.is_collapsed() || split.shows_content();
+            motion::replace_page(&content, &view, animate);
+            split.set_show_content(true);
+        }
+    );
+    list.connect_row_activated(glib::clone!(
+        #[strong]
+        display,
+        #[weak]
+        search,
         #[strong]
         rows,
         move |_, row| {
             if let Some(index) = rows.iter().position(|item| item == row) {
-                display(&split, index);
+                display(index, &search.text().trim().to_lowercase());
             }
         }
     ));
@@ -254,30 +299,32 @@ fn activate(app: &adw::Application, index: usize) {
     window.add_action(&find);
     app.set_accels_for_action("win.find", &["<Control>f"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
-    let select = gio::SimpleAction::new("section", Some(glib::VariantTy::UINT32));
+    let select = gio::SimpleAction::new("section", Some(glib::VariantTy::STRING));
     select.connect_activate(glib::clone!(
         #[weak]
         list,
         #[weak]
         search,
+        #[strong]
+        display,
         move |_, value| {
-            if let Some(i) = value.and_then(|v| v.get::<u32>())
-                && let Some(row) = rows.get(i as usize)
-            {
+            if let Some(route) = value.and_then(|v| v.str()) {
+                let index = activation::section(route);
                 search.set_text("");
-                list.select_row(Some(row));
-                row.activate();
+                list.select_row(Some(&rows[index]));
+                display(index, route);
             }
         }
     ));
     window.add_action(&select);
+    let index = activation::section(route);
     list.select_row(list.row_at_index(index as i32).as_ref());
-    display(&split, index);
+    display(index, route);
     window.present();
 }
 
 fn styles() {
-    a5os_ui::init();
+    a5os_appearance::init();
     let css = gtk::CssProvider::new();
     css.load_from_string(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(
@@ -305,14 +352,14 @@ fn main() -> glib::ExitCode {
             #[weak]
             app,
             move |_, _| {
-                activate(&app, activation::section("updates", None));
+                activate(&app, "updates");
             }
         ));
         app.add_action(&updates);
         activation::compatibility(app);
         styles();
     });
-    app.connect_activate(|app| activate(app, 0));
+    app.connect_activate(|app| activate(app, "appearance"));
     app.set_flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     app.connect_command_line(|app, command| {
         let args = command.arguments();
@@ -322,7 +369,7 @@ fn main() -> glib::ExitCode {
             .filter_map(|s| s.to_str())
             .filter(|s| !s.starts_with('-'));
         let route = words.next().unwrap_or_default();
-        activate(app, activation::section(route, words.next()));
+        activate(app, activation::route(route, words.next()));
         glib::ExitCode::SUCCESS
     });
     app.run()
@@ -345,7 +392,7 @@ mod tests {
                 .unwrap();
             assert_eq!(first.1, expected, "{query}");
             assert_eq!(
-                SECTIONS[activation::section(arg, None)].panel.id,
+                SECTIONS[activation::section(arg)].panel.id,
                 expected,
                 "{query}"
             );

@@ -21,7 +21,7 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     app.connect_startup(|_| {
-        a5os_ui::init();
+        a5os_appearance::init();
         let style = gtk::CssProvider::new();
         style.load_from_string(include_str!("preview.css"));
         gtk::style_context_add_provider_for_display(
@@ -70,6 +70,7 @@ struct Viewer {
     window: glib::WeakRef<adw::ApplicationWindow>,
     title: adw::WindowTitle,
     overlay: adw::ToastOverlay,
+    body: gtk::Stack,
     empty: gtk::ScrolledWindow,
     files: gtk::Box,
     tools: gtk::Box,
@@ -77,7 +78,8 @@ struct Viewer {
     cancel: gtk::Button,
     spinner: gtk::Spinner,
     canvas: gtk::DrawingArea,
-    controls: gtk::Box,
+    footer: gtk::Stack,
+    hint: gtk::Label,
     navigation: gtk::Box,
     page: gtk::Label,
     zoom: gtk::Button,
@@ -108,7 +110,8 @@ fn selection_button(
 }
 
 fn tools_menu() -> gtk::MenuButton {
-    let menu = a5os_ui::menu_button("open-menu-symbolic", "Document Tools");
+    let menu = a5os_ui::menu_button("open-menu-symbolic", "Show Document Tools (F10)");
+    menu.set_primary(true);
     let model = gio::Menu::new();
     for items in [
         &[
@@ -117,6 +120,7 @@ fn tools_menu() -> gtk::MenuButton {
             ("Rotate Clockwise", "rotate"),
         ][..],
         &[
+            ("Copy Area", "copy"),
             ("Crop Selection", "crop"),
             ("Draw Rectangle", "mark"),
             ("Resize…", "resize"),
@@ -219,11 +223,13 @@ impl Viewer {
         let canvas = gtk::DrawingArea::builder()
             .hexpand(true)
             .vexpand(true)
+            .focusable(true)
+            .accessible_role(gtk::AccessibleRole::Img)
             .css_classes(["preview-canvas"])
             .build();
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        body.append(&empty);
-        body.append(&canvas);
+        let body = a5os_appearance::motion::crossfade();
+        body.add_child(&empty);
+        body.add_child(&canvas);
         let overlay = adw::ToastOverlay::new();
         overlay.set_child(Some(&body));
         toolbar.set_content(Some(&overlay));
@@ -268,20 +274,30 @@ impl Viewer {
         let fit = button("fit", "zoom-fit-best-symbolic", "Fit to Window (Ctrl+0)");
         narrow.add_setter(&fit, "visible", Some(&false.to_value()));
         controls.append(&fit);
-        toolbar.add_bottom_bar(&controls);
+        let footer = a5os_appearance::motion::crossfade();
+        let hint = gtk::Label::builder()
+            .css_classes(["a5os-toolbar"])
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build();
+        footer.add_named(&controls, Some("controls"));
+        footer.add_named(&hint, Some("selection"));
+        toolbar.add_bottom_bar(&footer);
         window.set_content(Some(&toolbar));
         window.add_breakpoint(narrow);
         let viewer = Rc::new(Self {
             window: window.downgrade(),
             title,
             overlay,
+            body,
             empty,
             files,
             tools,
             copy,
             cancel,
             canvas,
-            controls,
+            footer,
+            hint,
             navigation,
             page,
             zoom,
@@ -362,13 +378,24 @@ impl Viewer {
         let _ = cr.paint();
         if let Some(r) = state.selection {
             cr.rectangle(r.x as f64, r.y as f64, r.width as f64, r.height as f64);
-            let (red, green, blue) = if state.tool == Tool::Copy {
-                (0.12, 0.53, 1.)
-            } else {
+            let (red, green, blue) = if state.tool == Tool::Mark {
+                // Match the stroke that will be written into the image.
                 (0.9, 0.24, 0.21)
+            } else {
+                let c = self.canvas.color();
+                (c.red().into(), c.green().into(), c.blue().into())
             };
             cr.set_source_rgba(red, green, blue, 0.15);
             let _ = cr.fill_preserve();
+            // Preserve a contrasting edge over arbitrary document colors.
+            let outline = if 0.21 * red + 0.72 * green + 0.07 * blue > 0.5 {
+                0.
+            } else {
+                1.
+            };
+            cr.set_source_rgb(outline, outline, outline);
+            cr.set_line_width(4. / layout.scale);
+            let _ = cr.stroke_preserve();
             cr.set_source_rgb(red, green, blue);
             cr.set_line_width(2. / layout.scale);
             let _ = cr.stroke();
@@ -403,9 +430,13 @@ impl Viewer {
         self.tools.set_visible(loaded);
         self.copy.set_visible(state.tool == Tool::Pan);
         self.cancel.set_visible(state.tool != Tool::Pan);
-        self.canvas.set_visible(loaded);
-        self.empty.set_visible(!loaded && !state.busy);
-        self.controls.set_visible(loaded);
+        self.footer.set_visible(loaded);
+        self.footer
+            .set_visible_child_name(if state.tool == Tool::Pan {
+                "controls"
+            } else {
+                "selection"
+            });
         self.navigation.set_visible(state.pages.unwrap_or(1) > 1);
         if let Some(count) = state.pages {
             self.page.set_label(&format!("{} of {count}", state.page));
@@ -415,12 +446,24 @@ impl Viewer {
             self.title.set_title(&name);
             let prefix = if state.dirty { "Edited · " } else { "" };
             let dimensions = format!("{prefix}{} × {} px", image.width, image.height);
-            self.title.set_subtitle(match state.tool {
-                Tool::Copy => "Drag to copy · Esc to cancel",
-                Tool::Crop => "Drag to crop · Esc to cancel",
-                Tool::Mark => "Drag to mark · Esc to cancel",
-                _ => &dimensions,
-            });
+            self.title.set_subtitle(&dimensions);
+            let verb = match state.tool {
+                Tool::Copy => "copy",
+                Tool::Crop => "crop",
+                Tool::Mark => "mark",
+                Tool::Pan => "",
+            };
+            let help = if state.tool == Tool::Pan {
+                "Use Ctrl and the arrow keys to pan when zoomed.".to_owned()
+            } else {
+                let help = format!("Drag or use arrows · Shift to resize · Enter to {verb}");
+                self.hint.set_label(&help);
+                help
+            };
+            self.canvas.update_property(&[
+                gtk::accessible::Property::Label(&format!("{name}, {dimensions}")),
+                gtk::accessible::Property::Description(&help),
+            ]);
             window.set_title(Some(&format!("{name} — Preview")));
         }
         for name in window.list_actions() {
@@ -433,6 +476,7 @@ impl Viewer {
             action.set_enabled(match name.as_str() {
                 "open" => !state.busy,
                 "close" => true,
+                "cancel" => !state.busy && state.tool != Tool::Pan,
                 "in" | "out" | "fit" | "actual" => loaded,
                 "jump" => !state.busy && state.pages.unwrap_or(1) > 1,
                 "previous" => !state.busy && state.page > 1,
@@ -535,6 +579,9 @@ impl Viewer {
         state.view = view;
         state.tool = Tool::Pan;
         state.selection = None;
+        drop(state);
+        self.body.set_visible_child(&self.canvas);
+        self.canvas.grab_focus();
     }
 
     fn edit(self: &Rc<Self>, edit: Edit) {
@@ -603,6 +650,7 @@ impl Viewer {
                 state.selection = None;
                 drop(state);
                 self.refresh();
+                self.canvas.grab_focus();
             }
             "undo" => {
                 let (image, dirty) = self.state.borrow_mut().undo.take().unwrap();

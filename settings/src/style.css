@@ -1,17 +1,55 @@
 .a5os .landscape { border-radius: var(--a5os-radius-control); background: var(--window-bg-color); }
-.a5os .swatches flowboxchild { padding: 5px 2px; }
 .a5os button.swatch {
   min-width: 34px;
   min-height: 34px;
   padding: 0;
   border-radius: 50%;
 }
-.a5os button.swatch:not(:checked) image { opacity: 0; }
-.a5os button.swatch:checked { box-shadow: 0 0 0 2px var(--window-bg-color), 0 0 0 4px var(--window-fg-color); }
+.a5os button.swatch:not(.custom):not(:checked) image { opacity: 0; }
+.a5os button.swatch:checked { outline: 2px solid var(--window-fg-color); outline-offset: 2px; }
+.a5os button.swatch.custom {
+  background: radial-gradient(circle closest-side, var(--window-bg-color) 75%, transparent 82%),
+              conic-gradient(#e75883, #f8b53c, #75cf66, #27bfbe, #4882f4, #aa5ee0, #e75883);
+  color: var(--window-fg-color);
+}
+.a5os button.swatch.custom:checked {
+  background: var(--custom-swatch, var(--accent-bg-color));
+  color: var(--custom-ink, var(--accent-fg-color));
+}
+.a5os .accent-field {
+  border-radius: 12px;
+  outline-offset: 3px;
+}
+.a5os .accent-field:focus-visible { outline: 2px solid var(--accent-color); }
+.a5os scale.hue { padding: 5px 0; }
+.a5os scale.hue trough {
+  min-height: 14px;
+  background: linear-gradient(to right, #f00 11px, #ff0, #0f0, #0ff, #00f, #f0f, #f00 calc(100% - 11px));
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+}
+.a5os scale.hue trough slider {
+  min-width: 16px;
+  min-height: 16px;
+  background: transparent;
+  border: 3px solid white;
+  margin: -4px 0;
+  box-shadow: 0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.14);
+}
+.a5os .accent-input {
+  background: alpha(currentColor, .045);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, .13);
+  border-radius: 10px;
+  padding: 0 12px;
+}
+.a5os .accent-input:focus-within { outline: 2px solid var(--accent-color); }
+.a5os .accent-input.error { outline: 2px solid var(--error-color); }
+.a5os .accent-input text { font-weight: 600; letter-spacing: 1px; }
+.a5os .accent-apply:not(:disabled) { box-shadow: inset 0 0 0 1px alpha(var(--window-fg-color), .11); }
+.a5os .accent-apply { min-width: 68px; min-height: 32px; border-radius: 10px; }
 .a5os button.swatch:hover { filter: brightness(1.12); }
 
 .a5os .a5os-sidebar .navigation-sidebar > row {
-  min-height: 34px;
+  min-height: 32px;
   border-radius: 8px;
   padding-top: 0; padding-bottom: 0;
 }
@@ -26,10 +64,41 @@
   border-radius: 10px;
 }
 .a5os button.style-preview:checked .landscape {
-  outline: 2px solid var(--accent-bg-color);
+  outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
 .a5os button.style-preview:hover .landscape { filter: brightness(1.06); }
+.a5os .sample-window {
+  margin: 14px;
+  min-width: 104px;
+  min-height: 66px;
+  border-radius: 7px;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, .35), 0 0 0 1px alpha(currentColor, .18);
+}
+.a5os .sample-window.prefer-light { background: #f7f7fa; color: #24242e; }
+.a5os .sample-window.prefer-dark { background: #17171f; color: #f7f7fa; }
+.a5os .sample-sidebar {
+  min-width: 32px;
+  border-radius: 7px 0 0 7px;
+  background: alpha(currentColor, .08);
+  border-right: 1px solid alpha(currentColor, .08);
+}
+.a5os .sample-selection {
+  margin: 15px 5px 0;
+  min-width: 22px;
+  min-height: 7px;
+  border-radius: 3px;
+  background: var(--accent-bg-color);
+  box-shadow: 0 12px alpha(currentColor, .12), 0 24px alpha(currentColor, .12);
+}
+.a5os .sample-document {
+  margin: 17px 10px 0;
+  min-width: 51px;
+  min-height: 4px;
+  border-radius: 2px;
+  background: alpha(currentColor, .55);
+  box-shadow: 0 10px alpha(currentColor, .2), 0 19px alpha(currentColor, .2), 0 28px alpha(currentColor, .2);
+}
 @media not (prefers-contrast: more) {
   .a5os .a5os-sidebar .navigation-sidebar > row:not(:selected) image {
     color: var(--a5os-secondary);
@@ -49,10 +118,26 @@
   }
 }
 .a5os .shortcut-icon { color: var(--accent-color); }
-.a5os .shortcut-row .subtitle {
-  color: var(--a5os-secondary);
-  font-weight: 500;
-  opacity: 1;
+.a5os .shortcut-key {
+  min-width: 1.15em;
+  min-height: 1.65em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: .9em;
+  font-weight: 600;
+  background-color: alpha(currentColor, .055);
+  border: 1px solid alpha(currentColor, .14);
+  border-bottom-width: 2px;
+}
+.a5os .shortcut-count {
+  min-width: 1.6em;
+  padding: 2px 4px;
+  border-radius: 99px;
+  background: alpha(currentColor, .07);
+  font-weight: 600;
+}
+@media (prefers-contrast: more) {
+  .a5os .shortcut-key { border-color: currentColor; }
 }
 /* Keep row heights stable when filtering changes the last visible item. */
 .a5os .shortcut-page list.boxed-list > row:last-child,
@@ -62,4 +147,15 @@
 .a5os button.tiling-workspace:checked {
   color: var(--accent-fg-color);
   background-color: var(--accent-bg-color);
+}
+
+.a5os .about-specifications {
+  padding: 2px 20px;
+}
+.a5os .about-key,
+.a5os .about-detail {
+  color: var(--a5os-secondary);
+}
+.a5os .about-detail {
+  font-size: .92em;
 }

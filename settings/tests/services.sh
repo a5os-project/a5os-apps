@@ -17,11 +17,19 @@ case "${0##*/} $1" in
     "lpstat -d") echo 'system default destination: Desk' ;;
     "lpstat -u") echo 'Office-13 alex 200' ;;
     "locale -a") printf '%s\n' C.utf8 en_US.utf8 da_DK.utf8 ;;
+    "tailscale status")
+        if [[ -e "$HOME/connected" ]]; then
+            echo '{"BackendState":"Running","CurrentTailnet":{"Name":"Studio"},"TailscaleIPs":["100.70.0.2"]}'
+        else
+            echo '{"BackendState":"Stopped"}'
+        fi ;;
+    "tailscale up") touch "$HOME/connected" ;;
+    "tailscale down") rm "$HOME/connected" ;;
     *) echo "${0##*/} $*" >> "$A5OS_SETTINGS_LOG" ;;
 esac
 SH
 chmod +x "$HOME/bin/fixture"
-for program in lpstat lpoptions cancel nmcli locale; do
+for program in lpstat lpoptions cancel nmcli locale tailscale; do
     ln -s fixture "$HOME/bin/$program"
 done
 echo testing-legacy > "$HOME/subscription"

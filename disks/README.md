@@ -1,7 +1,8 @@
 # Disks
 
 Open **Disks** (`a5os-disks`, application ID `org.a5os.Disks`) and choose
-a drive. On small windows the top-left button opens the drive list.
+a drive. Press **F9** to focus the selected drive or toggle the drive list
+on small windows. Refreshing the same drive keeps your scroll position.
 The map follows physical partition order. Hover over a segment to see its
 name and size. Matching dots identify the volumes below. Small partitions have a minimum
 visible width. The volume rows give the actual sizes and device paths.

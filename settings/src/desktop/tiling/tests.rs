@@ -4,7 +4,7 @@ use crate::desktop::tests::find;
 pub(in crate::desktop) fn check_controls(
     page: &adw::PreferencesPage,
     prefs: &gio::Settings,
-    shortcuts: &adw::ExpanderRow,
+    shortcuts: &impl IsA<gtk::Widget>,
 ) {
     let schema = prefs.settings_schema().unwrap();
     let layout = find(page, &|r: &adw::ComboRow| r.title() == "Default Layout");

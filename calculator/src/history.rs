@@ -33,7 +33,9 @@ impl Calculator {
         header.append(&clear);
         panel.append(&header);
         let empty = gtk::Label::builder()
-            .label("Press Enter or = to save a result\nuntil you close Calculator.")
+            .label("Press Enter or = to save a result until you close Calculator.")
+            .wrap(true)
+            .max_width_chars(28)
             .justify(gtk::Justification::Center)
             .css_classes(["a5os-muted"])
             .margin_top(12)
@@ -101,7 +103,7 @@ impl Calculator {
         row.append(&reuse);
         let copy = a5os_ui::button("edit-copy-symbolic", "Copy Result");
         copy.set_valign(gtk::Align::Center);
-        copy.connect_clicked(move |button| copy_value(button, &value));
+        on_copy(&copy, move || Some(value.clone()));
         row.append(&copy);
         self.recent.prepend(&row);
         if self.recent.observe_children().n_items() > LIMIT

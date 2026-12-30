@@ -175,21 +175,9 @@ class Services(dbus.service.Object):
     def FindUserByName(self, user):
         return "/user"
 
-    @method(accounts, out_signature="ao")
-    def ListCachedUsers(self):
-        return ["/user", "/guest"]
-
-    @method(accounts+".User", in_signature="s")
-    def SetRealName(self, name):
-        record("SetRealName", name)
-
     @method(accounts+".User", in_signature="s")
     def SetLanguage(self, name):
         record("SetLanguage", name)
-
-    @method(accounts+".User", in_signature="i")
-    def SetAccountType(self, kind):
-        record("SetAccountType", int(kind))
 
     @method(color, out_signature="ao")
     def GetDevices(self):
@@ -230,10 +218,7 @@ class Services(dbus.service.Object):
     def GetAll(self, interface):
         obj = self.__dbus_object_path__
         if interface == accounts+".User":
-            return {"UserName": "alex" if obj == "/user" else "guest",
-                    "RealName": "Alex" if obj == "/user" else "Guest",
-                    "AccountType": dbus.Int32(int(obj == "/user")), "LocalAccount": True,
-                    "SystemAccount": False, "Language": "en_US.UTF-8"}
+            return {"Language": "en_US.UTF-8"}
         if interface == color+".Device":
             return {"Model": "Studio Display", "Enabled": True,
                     "Profiles": dbus.Array(["/srgb","/p3"], signature="o")}
@@ -249,7 +234,7 @@ class Services(dbus.service.Object):
 objects.append(Displays(bus, "/org/gnome/Mutter/DisplayConfig"))
 for obj in ["/", "/org/bluez", "/adapter", "/headphones"]:
     objects.append(Bluetooth(bus, obj))
-for obj in ["/org/freedesktop/Accounts", "/user", "/guest", "/org/freedesktop/ColorManager",
+for obj in ["/org/freedesktop/Accounts", "/user", "/org/freedesktop/ColorManager",
             "/monitor", "/srgb", "/p3", "/org/freedesktop/NetworkManager",
             "/org/freedesktop/NetworkManager/Settings", "/profile", "/wifi", "/active"]:
     objects.append(Services(bus, obj))

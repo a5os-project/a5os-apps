@@ -16,6 +16,7 @@ mkdir -m 700 "$XDG_RUNTIME_DIR" "$GSETTINGS_SCHEMA_DIR"
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 cp "$root/packages/a5os-desktop/usr/share/glib-2.0/schemas/"org.a5os.*.gschema.xml "$GSETTINGS_SCHEMA_DIR/"
 cp "$root/packages/a5os-desktop/usr/share/gnome-shell/extensions/panel@a5os/schemas/"*.xml "$GSETTINGS_SCHEMA_DIR/"
+cp "$(dirname "$0")/../../appearance/org.a5os.appearance.gschema.xml" "$GSETTINGS_SCHEMA_DIR/"
 glib-compile-schemas --strict "$GSETTINGS_SCHEMA_DIR"
 # The live wallpaper draws the shader files of the desktop package.
 mkdir -p "$private/share/a5os"

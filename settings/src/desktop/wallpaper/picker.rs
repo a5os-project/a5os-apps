@@ -5,6 +5,7 @@ use super::coverflow::Carousel;
 use super::live::{self, Catalog, Live, Look};
 use super::*;
 use crate::widgets::error;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(crate) fn run() -> glib::ExitCode {
@@ -30,7 +31,7 @@ pub(crate) fn run() -> glib::ExitCode {
     }
     let initial = cache.clone();
     app.connect_startup(move |_| {
-        a5os_ui::init();
+        a5os_appearance::init();
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("picker.css"));
         gtk::style_context_add_provider_for_display(
@@ -46,11 +47,29 @@ pub(crate) fn run() -> glib::ExitCode {
         if let Some(window) = app.active_window().filter(|w| w.is_visible()) {
             window.present();
         } else if app.windows().is_empty() {
+            if prepare && let Some(program) = replaced(&std::env::current_exe()) {
+                restart(&program);
+            }
             // A second activation can arrive while the first window prepares.
             open(app, cache.clone());
         }
     });
     app.run_with_args(&["a5os-settings"])
+}
+
+// The kernel marks the path of a running program whose file an update replaced.
+fn replaced(program: &std::io::Result<PathBuf>) -> Option<PathBuf> {
+    let path = program.as_ref().ok()?.to_str()?;
+    let path = PathBuf::from(path.strip_suffix(" (deleted)")?);
+    path.is_file().then_some(path)
+}
+
+// The waiting picker would show the pictures and options of the old version
+// until the next login. Hand this request to the new program instead.
+fn restart(program: &Path) {
+    use std::os::unix::process::CommandExt;
+    let error = std::process::Command::new(program).arg("wallpaper").exec();
+    glib::g_warning!("a5os-settings", "Cannot start the updated picker: {error}");
 }
 
 pub(super) struct Item {
@@ -83,7 +102,6 @@ pub(super) struct Motion {
     pub(super) catalog: Rc<Catalog>,
     pub(super) prefs: gio::Settings,
     view: Live,
-    card: gtk::WidgetPaintable,
 }
 
 impl Motion {
@@ -92,12 +110,10 @@ impl Motion {
         let catalog = Rc::new(Catalog::load()?);
         prefs.delay();
         let view = Live::new(catalog.clone());
-        let card = gtk::WidgetPaintable::new(Some(&view));
         Some(Self {
             catalog,
             prefs,
             view,
-            card,
         })
     }
 }
@@ -177,6 +193,13 @@ impl Picker {
             loading: Cell::new(false),
             reload: Cell::new(false),
         });
+        picker.search.update_property(&[
+            gtk::accessible::Property::Label("Search wallpapers"),
+            gtk::accessible::Property::Description("Use the arrow keys to browse. Enter keeps the wallpaper. F10 opens options. Escape cancels."),
+        ]);
+        picker
+            .target
+            .update_property(&[gtk::accessible::Property::Label("Apply wallpaper to")]);
         picker.target.set_selected(u32::from(dark));
         picker.target.set_tooltip_text(Some(
             "Apply to one style or use the scene’s day and dusk pictures together",
@@ -201,7 +224,7 @@ impl Picker {
             bar.0.set_visible(false);
             picker.covers.add_overlay(&bar.0);
             picker.bar.replace(Some(bar));
-            motion.card.connect_invalidate_contents(glib::clone!(
+            motion.view.card().connect_invalidate_contents(glib::clone!(
                 #[weak(rename_to = flow)]
                 picker.flow,
                 move |_| flow.queue_draw()
@@ -234,8 +257,9 @@ impl Picker {
 
     pub(super) fn moving(&self, item: usize) -> Option<gdk::Paintable> {
         let motion = self.motion.as_ref()?;
-        (self.selected() == Some(item) && self.animated(item).is_some() && motion.view.is_drawn())
-            .then(|| motion.card.clone().upcast())
+        let card = motion.view.card();
+        (self.selected() == Some(item) && self.animated(item).is_some() && card.widget().is_some())
+            .then(|| card.clone().upcast())
     }
 
     pub(super) fn window(&self) -> Option<gtk::Window> {
@@ -279,6 +303,8 @@ impl Picker {
         };
         if self.status.label() != title {
             self.status.set_label(title);
+            self.flow
+                .update_property(&[gtk::accessible::Property::Label(title)]);
             self.status
                 .announce(title, gtk::AccessibleAnnouncementPriority::Medium);
         }
@@ -609,6 +635,7 @@ fn placement(draft: &gio::Settings) -> gtk::DropDown {
         });
     }
     let fit = gtk::DropDown::from_strings(&labels);
+    fit.update_property(&[gtk::accessible::Property::Label("Wallpaper placement")]);
     fit.set_tooltip_text(Some("Wallpaper placement for both styles"));
     draft
         .bind(FIT, &fit, "selected")
@@ -1212,6 +1239,15 @@ fn test_motion(image: &gdk::Texture, prefs: &gio::Settings, dusk: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_an_updated_program_is_replaced() {
+        let current = std::env::current_exe().unwrap();
+        assert_eq!(replaced(&Ok(current.clone())), None);
+        let old = PathBuf::from(format!("{} (deleted)", current.display()));
+        assert_eq!(replaced(&Ok(old)), Some(current));
+        assert_eq!(replaced(&Ok("/missing/program (deleted)".into())), None);
+    }
+
     #[test]
     fn physical_display_size_chooses_native_artwork() {
         assert!(prefer_wide([(3440, 1440, 1.)]));

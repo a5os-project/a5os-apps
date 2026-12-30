@@ -54,16 +54,9 @@ fn path(s: &str) -> Path {
 #[derive(Clone, PartialEq)]
 enum Action {
     Power(Path, bool),
-    Scan(Path),
     Ethernet(Path),
     Disconnect(Path),
-    Join {
-        device: Path,
-        ap: Path,
-        ssid: Vec<u8>,
-        profiles: Rc<Vec<Path>>,
-        secure: bool,
-    },
+    Join(Rc<wifi::Choice>),
     Bluetooth(Rc<bluetooth::Device>),
     Discover(Path, bool),
 }
@@ -77,9 +70,9 @@ struct Row {
     action: Option<Action>,
 }
 
-fn network(objects: &Objects) -> Vec<Row> {
+fn network(objects: &Objects) -> (Vec<Row>, Vec<wifi::Radio>) {
     let Some(settings) = objects.get(&path(ROOT)).and_then(|i| i.get(NM)) else {
-        return vec![];
+        return Default::default();
     };
     let mut rows = vec![];
     let mut devices: Vec<_> = objects
@@ -132,24 +125,40 @@ fn network(objects: &Objects) -> Vec<Row> {
         .filter(|(_, i)| i.contains_key(WIFI) && get::<bool>(&i[DEVICE], "Managed"))
         .collect::<Vec<_>>();
     if wireless.is_empty() {
-        return rows;
+        return (rows, vec![]);
     }
     let hardware = get::<bool>(settings, "WirelessHardwareEnabled");
     let enabled = get::<bool>(settings, "WirelessEnabled") && hardware;
+    let (icon, detail) = if !hardware {
+        (
+            "network-wireless-hardware-disabled-symbolic",
+            "Disabled by hardware",
+        )
+    } else if !enabled {
+        (
+            "network-wireless-disabled-symbolic",
+            "Turn on to see nearby networks",
+        )
+    } else {
+        ("network-wireless-symbolic", "")
+    };
     rows.push(Row {
-        icon: "network-wireless-symbolic",
+        icon,
         title: "Wi-Fi".into(),
-        detail: if hardware { "" } else { "Disabled by hardware" }.into(),
+        detail: detail.into(),
         label: "",
         action: hardware.then(|| Action::Power(path(ROOT), enabled)),
     });
-    if !enabled {
-        return rows;
+    let mut radios = vec![];
+    if enabled {
+        let multiple = wireless.len() > 1;
+        for (device, interfaces) in wireless {
+            let (current, radio) = wifi::networks(objects, device, interfaces, multiple);
+            rows.extend(current);
+            radios.push(radio);
+        }
     }
-    for (device, interfaces) in wireless {
-        rows.extend(wifi::rows(objects, device, interfaces));
-    }
-    rows
+    (rows, radios)
 }
 
 struct Panel {
@@ -157,6 +166,8 @@ struct Panel {
     bus: gio::DBusConnection,
     group: adw::PreferencesGroup,
     shown: RefCell<Vec<(Row, adw::ActionRow)>>,
+    page: glib::WeakRef<adw::PreferencesPage>,
+    pickers: RefCell<Vec<Rc<wifi::Picker>>>,
     changing: Cell<bool>,
     scanning: RefCell<Option<Path>>,
     details: RefCell<Option<Rc<bluetooth::Details>>>,
@@ -257,15 +268,6 @@ impl Panel {
                     details.change(self, &device).await;
                 }
             }
-            Action::Scan(device) => {
-                self.call(
-                    &device,
-                    WIFI,
-                    "RequestScan",
-                    Some((Values::new(),).to_variant()),
-                )
-                .await?;
-            }
             Action::Disconnect(device) => {
                 self.call(&device, DEVICE, "Disconnect", None).await?;
             }
@@ -278,7 +280,7 @@ impl Panel {
                 )
                 .await?;
             }
-            join @ Action::Join { .. } => wifi::connect(self, join).await,
+            Action::Join(choice) => wifi::connect(self, &choice).await,
         }
         Ok(())
     }
@@ -295,6 +297,9 @@ impl Panel {
         if changing {
             self.changing.set(true);
             self.group.set_sensitive(false);
+            for picker in self.pickers.borrow().iter() {
+                picker.group.set_sensitive(false);
+            }
         }
         let panel = self.clone();
         glib::spawn_future_local(async move {
@@ -328,13 +333,13 @@ impl Panel {
             if let Some(details) = panel.details.borrow().as_ref() {
                 details.update(objects.as_ref());
             }
-            let mut rows = objects
+            let (mut rows, radios) = objects
                 .as_ref()
                 .map(|o| {
                     if panel.service == NM {
                         network(o)
                     } else {
-                        bluetooth::rows(o, panel.scanning.borrow().as_ref())
+                        (bluetooth::rows(o, panel.scanning.borrow().as_ref()), vec![])
                     }
                 })
                 .unwrap_or_default();
@@ -352,6 +357,9 @@ impl Panel {
                     label: "",
                     action: None,
                 });
+            }
+            if panel.service == NM {
+                wifi::update(&panel, radios);
             }
             panel.render(rows, changing);
             panel.group.set_sensitive(true);
@@ -377,7 +385,12 @@ impl Panel {
             if matches!(row.action, Some(Action::Discover(_, true))) {
                 widget.add_prefix(&gtk::Spinner::builder().spinning(true).build());
             } else {
-                widget.add_prefix(&gtk::Image::from_icon_name(row.icon));
+                let icon = gtk::Image::from_icon_name(row.icon);
+                if matches!(row.action, Some(Action::Disconnect(_))) {
+                    icon.add_css_class("accent");
+                    widget.set_tooltip_text(Some(&row.title));
+                }
+                widget.add_prefix(&icon);
             }
             if let Some(action) = row.action.clone() {
                 let weak = Rc::downgrade(self);
@@ -417,7 +430,9 @@ impl Panel {
                         }
                     });
                     widget.add_suffix(&button);
-                    widget.set_activatable_widget(Some(&button));
+                    if !matches!(row.action, Some(Action::Disconnect(_))) {
+                        widget.set_activatable_widget(Some(&button));
+                    }
                 }
             }
             self.group.add(&widget);
@@ -503,6 +518,8 @@ fn device_panel(page: &adw::PreferencesPage, service: &'static str, title: &str)
             bus: bus.clone(),
             group: group.clone(),
             shown: RefCell::default(),
+            page: page.downgrade(),
+            pickers: RefCell::default(),
             changing: Cell::new(false),
             scanning: RefCell::default(),
             details: RefCell::default(),

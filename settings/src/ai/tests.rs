@@ -102,7 +102,7 @@ impl Ui {
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
-        crate::activate(&app, crate::activation::section("ai", None));
+        crate::activate(&app, "ai");
         let window = app.active_window().unwrap();
         // The application must outlive the window.
         std::mem::forget(app);
@@ -110,9 +110,8 @@ impl Ui {
     }
 
     fn open(&self, route: &str) {
-        let index = crate::activation::section(route, None) as u32;
         self.window
-            .activate_action("win.section", Some(&index.to_variant()))
+            .activate_action("win.section", Some(&route.to_variant()))
             .unwrap();
     }
 
@@ -174,6 +173,11 @@ impl Ui {
             button(&actions, label)
         });
         button.emit_clicked();
+    }
+
+    fn install_claude(&self) {
+        let row = self.row("Claude Code", "Anthropic · Not installed");
+        wait("Install Claude Code", || button(&row, "Install…")).emit_clicked();
     }
 
     fn click(&self, label: &str) {
@@ -262,7 +266,8 @@ fn gone(pid: &str) {
 #[ignore = "requires tests/ai.sh and its private session"]
 fn ai_page() {
     let ui = Ui::new();
-    let ready = "Ready · 2.1.352";
+    let ready = "Signed in · 2.1.352";
+    client_list(&ui);
     installs(&ui);
     signs_in(&ui, ready);
     sandbox(&ui, ready);
@@ -275,41 +280,99 @@ fn ai_page() {
     connects(&ui, "Activity", "Show running sessions in the top bar");
     undoes_half_a_connection(&ui);
     updates(&ui, ready);
+    codex_install(&ui);
     foreign_copies(&ui);
     stops_with_settings(&ui);
     ui.window.close();
 }
 
+fn has_icon(row: &impl IsA<gtk::Widget>) -> bool {
+    find(row, &|image: &gtk::Image| {
+        image.is_mapped()
+            && image
+                .paintable()
+                .is_some_and(|paintable| paintable.is::<gtk::Svg>())
+    })
+    .is_some()
+}
+
+fn client_list(ui: &Ui) {
+    for (name, status) in [
+        ("Claude Code", "Anthropic · Not installed"),
+        ("Codex", "OpenAI · Not installed"),
+        ("Antigravity (AGY)", "Google · Install separately"),
+    ] {
+        assert!(has_icon(&ui.row(name, status)), "missing icon for {name}");
+    }
+    let ask = ui.row(
+        "Answer With",
+        "Install a client above and use its Sandbox Sign-In",
+    );
+    assert!(!ask.is_activatable());
+    let agy = ui.row("Antigravity (AGY)", "Google · Install separately");
+    let site = find(&agy, &|link: &gtk::LinkButton| link.is_mapped()).unwrap();
+    assert_eq!(site.uri(), "https://antigravity.google/");
+    assert!(button(&agy, "Install…").is_none());
+    capture_styles(ui, "clients");
+    gio::Settings::new("org.gnome.desktop.interface")
+        .set_string("color-scheme", "prefer-light")
+        .unwrap();
+
+    // AGY has no catalog entry. Discovery must never run the program,
+    // offer managed actions or make it a Lumen provider.
+    let refresh = || ui.click("Refresh clients and permissions");
+    fs::copy(
+        std::env::var_os("A5OS_FAKE_CLIENT").unwrap(),
+        ui.path("bin/agy"),
+    )
+    .unwrap();
+    refresh();
+    let agy = ui.row("Antigravity (AGY)", "Google · Terminal only");
+    assert!(!site.is_mapped());
+    assert!(button(&agy, "Sign In").is_none());
+    assert_eq!(choices(ui), ["None"]);
+    assert!(!ui.log(".fake/log").contains("agy"));
+    button(&agy, "Open").unwrap().emit_clicked();
+    wait("fake AGY in Ghostty", || {
+        let log = ui.log(".fake/log");
+        (log.contains("/bin/agy\n") && log.contains("\nagy ")).then_some(())
+    });
+    ui.delete("bin/agy");
+    refresh();
+    ui.row("Antigravity (AGY)", "Google · Install separately");
+    assert!(site.is_mapped());
+}
+
 fn installs(ui: &Ui) {
-    ui.row("Claude Code", "Not installed");
-    ui.row("Codex", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
+    ui.row("Codex", "OpenAI · Not installed");
     ui.row(
         "Answer With",
-        "Install a client below and use its Sandbox Sign-In first",
+        "Install a client above and use its Sandbox Sign-In",
     );
     capture("not-installed");
     let install = "Install Claude Code?";
-    ui.click("Install…");
+    ui.install_claude();
     ui.dialog(install);
     capture("install-dialog");
     ui.answer(install, "Cancel");
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     assert!(!ui.log("npm/log").contains("install"));
 
     ui.write("npm/slow", "");
-    ui.click("Install…");
+    ui.install_claude();
     ui.answer(install, "Install");
     ui.row("Claude Code", "Downloading");
     capture("downloading");
     let helper = ui.slow_helper();
     ui.click("Cancel");
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     gone(&helper);
     ui.no_staging();
     ui.delete("npm/slow");
 
     ui.write("npm/signature", "unknown");
-    ui.click("Install…");
+    ui.install_claude();
     ui.answer(install, "Install");
     ui.row(
         "Claude Code",
@@ -331,7 +394,7 @@ fn installs(ui: &Ui) {
     // The page looks for an update once, right after this install.
     ui.write("npm/tags", "latest: 0.180.0\nstable: 2.1.358\n");
     ui.answer(install, "Install");
-    ui.row("Claude Code", "Sign in to use");
+    ui.row("Claude Code", "Sign in for terminal use");
     capture("signed-out");
 }
 
@@ -341,15 +404,15 @@ fn signs_in(ui: &Ui, ready: &str) {
     wait("closed terminal", || {
         ui.log(".fake/log").contains("auth login").then_some(())
     });
-    ui.row("Claude Code", "Sign in to use");
+    ui.row("Claude Code", "Sign in for terminal use");
     ui.delete("closed-early");
     ui.write("terminal", "");
     ui.click("Sign In");
-    ui.row("Claude Code", "Finish signing in in the terminal");
+    ui.row("Claude Code", "Finish signing in through Ghostty");
     ui.delete("terminal");
-    ui.row("Claude Code", ready);
+    assert!(has_icon(&ui.row("Claude Code", ready)));
     // Their own sign-in is ready, and does not make the client a choice.
-    assert_eq!(choices(ui), ["Not chosen"], "offered outside the sandbox");
+    assert_eq!(choices(ui), ["None"], "offered outside the sandbox");
     // The account name in the status output stays out of the page.
     assert!(
         find(&ui.window, &|label: &gtk::Label| label
@@ -359,8 +422,7 @@ fn signs_in(ui: &Ui, ready: &str) {
     );
 }
 
-const NEEDED: &str =
-    "Needed for answers in Lumen and for sandboxed workspaces. Neither ever sees your own sign-in";
+const NEEDED: &str = "Sign in separately for Lumen and sandboxed workspaces";
 const NO_SANDBOX: &str = "Answers in Lumen need the A5OS sandbox, which is not installed. Install the newest updates, or reinstall a5os-apps";
 
 fn sandbox(ui: &Ui, ready: &str) {
@@ -373,11 +435,11 @@ fn sandbox(ui: &Ui, ready: &str) {
     ui.row("Answer With", "Claude Code needs its Sandbox Sign-In first");
     capture("sandbox-sign-in");
     ui.click("Sign In");
-    ui.row(title, "Ready. Separate from your own sign-in");
+    ui.row(title, "Signed in for Lumen and sandboxed workspaces");
     ui.row("Answer With", "Questions go to Anthropic");
     prefs.reset("default-client");
-    ui.row("Answer With", "");
-    assert_eq!(choices(ui), ["Not chosen", "Claude Code"]);
+    ui.row("Answer With", "Choose a client to answer questions");
+    assert_eq!(choices(ui), ["None", "Claude Code"]);
     ui.row("Claude Code", ready);
     assert!(
         ui.log(".fake/log")
@@ -389,17 +451,17 @@ fn sandbox(ui: &Ui, ready: &str) {
     ui.row(title, "Did not respond");
     ui.row("Claude Code", ready);
     // A sign-in that cannot be confirmed is no sign-in.
-    assert_eq!(choices(ui), ["Not chosen"]);
+    assert_eq!(choices(ui), ["None"]);
     ui.delete("sandbox-hangs");
     ui.write("sandbox-fails", "");
     ui.open("about");
     ui.open("ai");
     ui.row(title, "Could not read the sign-in state");
-    assert_eq!(choices(ui), ["Not chosen"]);
+    assert_eq!(choices(ui), ["None"]);
     ui.delete("sandbox-fails");
     ui.open("about");
     ui.open("ai");
-    ui.row(title, "Ready. Separate from your own sign-in");
+    ui.row(title, "Signed in for Lumen and sandboxed workspaces");
 }
 
 /// How many times the helper removed a sign-in.
@@ -428,11 +490,20 @@ fn explains_revoking(dialog: &adw::AlertDialog) {
 }
 
 fn removes_sandbox_sign_in(ui: &Ui, ready: &str) {
-    let ready_text = "Ready. Separate from your own sign-in";
+    let ready_text = "Signed in for Lumen and sandboxed workspaces";
     let heading = "Remove the sandbox sign-in of Claude Code?";
     let offer = || {
-        let row = ui.row("Sandbox Sign-In", ready_text);
-        wait("Remove…", || button(&row, "Remove…")).emit_clicked();
+        // The previous removal may still be reading back the keyring.
+        // Look up the current row on every pass as the old one is replaced.
+        wait("Remove sandbox sign-in", || {
+            let row = find(&ui.window, &|row: &adw::ActionRow| {
+                row.is_mapped()
+                    && row.title() == "Sandbox Sign-In"
+                    && row.subtitle().as_deref() == Some(ready_text)
+            })?;
+            button(&row, "Remove…")
+        })
+        .emit_clicked();
         ui.dialog(heading)
     };
     explains_revoking(&offer());
@@ -455,7 +526,7 @@ fn removes_sandbox_sign_in(ui: &Ui, ready: &str) {
     assert_eq!(logouts(ui), 1);
     // Only the sandbox sign-in went, and Lumen can no longer ask.
     ui.row("Claude Code", ready);
-    assert_eq!(choices(ui), ["Not chosen"]);
+    assert_eq!(choices(ui), ["None"]);
 
     // Removed in a terminal while the dialog was open.
     ui.click("Sign In");
@@ -471,7 +542,7 @@ fn removes_sandbox_sign_in(ui: &Ui, ready: &str) {
 fn answers(ui: &Ui) {
     let prefs = gio::Settings::new("org.a5os.agents");
     let choice = || {
-        ui.row("Answer With", "")
+        ui.row("Answer With", "Choose a client to answer questions")
             .downcast::<adw::ComboRow>()
             .unwrap()
     };
@@ -485,11 +556,12 @@ fn answers(ui: &Ui) {
     let row = choice();
     assert_eq!(
         (row.selected(), names(&row)),
-        (0, vec!["Not chosen".into(), "Claude Code".into()])
+        (0, vec!["None".into(), "Claude Code".into()])
     );
     assert!(prefs.user_value("default-client").is_none());
     row.set_selected(1);
     ui.row("Answer With", "Questions go to Anthropic");
+    assert!(has_icon(&row));
     assert_eq!(prefs.string("default-client"), "claude");
     prefs
         .set_string("default-client", "removed-client")
@@ -499,6 +571,7 @@ fn answers(ui: &Ui) {
     choice().set_selected(1);
     switch(ui, "Ask in Lumen", true).set_active(false);
     assert!(!prefs.boolean("ask-enabled") && !row.is_sensitive());
+    ui.row("Answer With", "Ask is off");
     switch(ui, "Ask in Lumen", false).set_active(true);
     assert!(row.is_sensitive());
 }
@@ -561,7 +634,7 @@ fn permissions(ui: &Ui) {
         "Open pages in Settings  ·  Allowed\u{a0}12\u{a0}Dec",
     );
     ui.row("“other”", "Unknown permission  ·  Allowed\u{a0}12\u{a0}Dec");
-    ui.row("Claude Code", search);
+    assert!(has_icon(&ui.row("Claude Code", search)));
     capture_end(ui, "permissions");
     ui.click("Revoke");
     ui.row("Claude Code", windows);
@@ -596,7 +669,7 @@ fn permissions(ui: &Ui) {
     ui.row("Permissions are unavailable", "");
     ui.row("Recent changes are unavailable", "");
     capture_end(ui, "permissions-unavailable");
-    assert!(!ui.has("Nothing is allowed"));
+    assert!(!ui.has("No saved permissions"));
     switch(ui, "This Desktop", false).set_active(true);
     ui.answer("Connect This Desktop?", "Connect");
     switch(ui, "This Desktop", true).set_active(false);
@@ -604,15 +677,14 @@ fn permissions(ui: &Ui) {
     ui.answer("Permissions Were Not Revoked", "Close");
     switch(ui, "This Desktop", false);
     ui.delete("broker-fails");
-    ui.open("about");
-    ui.open("ai");
+    ui.click("Refresh clients and permissions");
     for _ in ["g3", "g4"] {
         ui.click("Revoke");
         spin(Duration::from_millis(300));
     }
     ui.row(
-        "Nothing is allowed",
-        "Clients ask when they first need something",
+        "No saved permissions",
+        "Clients ask before using desktop features",
     );
 }
 
@@ -741,7 +813,7 @@ fn updates(ui: &Ui, ready: &str) {
     ui.delete("npm/signature");
     ui.click("Try Again");
     ui.answer(heading, "Update");
-    ui.row("Claude Code", "Ready · 2.1.358");
+    ui.row("Claude Code", "Signed in · 2.1.358");
     assert!(!ui.has("Update to 2.1.358") && !ui.has("Update failed"));
 
     ui.click("Open in Terminal");
@@ -758,7 +830,7 @@ fn updates(ui: &Ui, ready: &str) {
     assert!(!ui.log(".fake/log").contains("auth logout"));
     ui.click("Sign Out…");
     ui.answer("Sign out of Claude Code?", "Sign Out");
-    ui.row("Claude Code", "Sign in to use");
+    ui.row("Claude Code", "Sign in for terminal use");
     removes(ui);
 }
 
@@ -779,7 +851,7 @@ fn removes(ui: &Ui) {
     assert!(check().is_active());
     capture_styles(ui, "remove-dialog");
     ui.cancel_resized();
-    ui.row("Claude Code", "Sign in to use");
+    ui.row("Claude Code", "Sign in for terminal use");
 
     // A client that cannot be removed keeps its sign-in.
     let lock = fs::File::open(ui.path(".local/share/a5os/agent-tools/lock")).unwrap();
@@ -787,14 +859,17 @@ fn removes(ui: &Ui) {
     ui.click_client("Remove…");
     ui.answer(heading, "Remove");
     ui.answer("Could Not Remove Claude Code", "Close");
-    ui.row("Sandbox Sign-In", "Ready. Separate from your own sign-in");
+    ui.row(
+        "Sandbox Sign-In",
+        "Signed in for Lumen and sandboxed workspaces",
+    );
     drop(lock);
 
     // The person keeps the sign-in. It stays in view and can go later.
     ui.click_client("Remove…");
     check().set_active(false);
     ui.answer(heading, "Remove");
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     ui.row(LEFTOVER.0, LEFTOVER.1);
     ui.row("Answer With", "Claude Code is not installed");
     assert_eq!(logouts(ui), removed);
@@ -805,15 +880,15 @@ fn removes(ui: &Ui) {
     explains_revoking(&ui.dialog(sandbox));
     ui.answer(sandbox, "Remove");
     wait("no leftover", || (!ui.has(LEFTOVER.0)).then_some(()));
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     assert_eq!(logouts(ui), removed + 1);
 
     // Both at once, first with a keyring that refuses.
     for keeps in [true, false] {
         ui.write("sandbox-claude", "");
-        ui.click("Install…");
+        ui.install_claude();
         ui.answer("Install Claude Code?", "Install");
-        ui.row("Claude Code", "Sign in to use");
+        ui.row("Claude Code", "Sign in for terminal use");
         ui.expand("Claude Code");
         if keeps {
             ui.write("sandbox-keeps", "");
@@ -827,16 +902,16 @@ fn removes(ui: &Ui) {
             ui.row(LEFTOVER.0, LEFTOVER.1);
             ui.delete("sandbox-keeps");
         } else {
-            ui.row("Claude Code", "Not installed");
+            ui.row("Claude Code", "Anthropic · Not installed");
             assert!(!ui.has(LEFTOVER.0));
             assert_eq!(logouts(ui), removed + 2);
         }
     }
 
     // Nothing to offer without a sandbox sign-in.
-    ui.click("Install…");
+    ui.install_claude();
     ui.answer("Install Claude Code?", "Install");
-    ui.row("Claude Code", "Sign in to use");
+    ui.row("Claude Code", "Sign in for terminal use");
     // Let the check for an update finish. The next part counts every use of npm.
     wait("version check", || {
         let log = ui.log("npm/log");
@@ -847,7 +922,7 @@ fn removes(ui: &Ui) {
     let dialog = ui.dialog(heading);
     assert!(find(&dialog, &|_: &gtk::CheckButton| true).is_none());
     ui.answer(heading, "Remove");
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     // The next part starts with one.
     ui.write("sandbox-claude", "");
 }
@@ -862,6 +937,25 @@ fn choices(ui: &Ui) -> Vec<String> {
     (0..model.n_items())
         .map(|i| model.string(i).unwrap().into())
         .collect()
+}
+
+fn codex_install(ui: &Ui) {
+    let codex = ui.row("Codex", "OpenAI · Not installed");
+    wait("Install Codex", || button(&codex, "Install…")).emit_clicked();
+    let heading = "Install Codex?";
+    let dialog = ui.dialog(heading);
+    assert!(text(&dialog, "@openai/codex"));
+    assert!(text(&dialog, "0.180.0"));
+    ui.answer(heading, "Install");
+    let row = ui.row("Codex", "Sign in for terminal use");
+    assert!(has_icon(&row));
+    ui.expand("Codex");
+    ui.row("Sandbox Sign-In", NEEDED);
+    // No implicit selection or sign-in when adding a second client.
+    assert_eq!(choices(ui), ["None", "Claude Code"]);
+    ui.click_client("Remove…");
+    ui.answer("Remove Codex?", "Remove");
+    ui.row("Codex", "OpenAI · Not installed");
 }
 
 fn foreign_copies(ui: &Ui) {
@@ -901,13 +995,13 @@ fn foreign_copies(ui: &Ui) {
     copy("bin/codex");
     ui.write(".fake/codex/hang", "");
     reopen();
-    ui.row("Claude Code", "Ready · 2.1.400 · Updates itself");
+    ui.row("Claude Code", "Signed in · 2.1.400 · Updates itself");
     ui.row("Codex", "Did not respond");
     capture("other-copies");
     ui.delete(".fake/codex/hang");
     ui.write(".fake/codex/signed-in", "");
     reopen();
-    ui.row("Codex", "Ready · 0.180.0");
+    ui.row("Codex", "Signed in · 0.180.0");
     ui.expand("Codex");
     // Two expanded clients have the same switches. Close the first.
     let claude = find(&ui.window, &|row: &adw::ExpanderRow| {
@@ -916,24 +1010,27 @@ fn foreign_copies(ui: &Ui) {
     claude.unwrap().set_expanded(false);
     spin(Duration::from_millis(300));
     ui.row("Sandbox Sign-In", NEEDED);
-    assert_eq!(choices(ui), ["Not chosen", "Claude Code"]);
+    assert_eq!(choices(ui), ["None", "Claude Code"]);
     ui.click("Sign In");
-    ui.row("Sandbox Sign-In", "Ready. Separate from your own sign-in");
-    assert_eq!(choices(ui), ["Not chosen", "Claude Code", "Codex"]);
+    ui.row(
+        "Sandbox Sign-In",
+        "Signed in for Lumen and sandboxed workspaces",
+    );
+    assert_eq!(choices(ui), ["None", "Claude Code", "Codex"]);
     // The sandbox does not use the person's own sign-in.
     ui.delete(".fake/codex/signed-in");
     reopen();
-    ui.row("Codex", "Sign in to use");
-    assert_eq!(choices(ui), ["Not chosen", "Claude Code", "Codex"]);
+    ui.row("Codex", "Sign in for terminal use");
+    assert_eq!(choices(ui), ["None", "Claude Code", "Codex"]);
     ui.write(".fake/codex/signed-in", "");
     ui.delete("usr/lib/a5os/agent-sandbox");
     reopen();
-    ui.row("Codex", "Ready · 0.180.0");
+    ui.row("Codex", "Signed in · 0.180.0");
     ui.expand("Codex");
     ui.row("Sandbox Sign-In", NO_SANDBOX);
     // Both have a sign-in, as the person and for the sandbox. Without the
     // sandbox itself, only the saved choice stays, with the reason.
-    assert_eq!(choices(ui), ["Not chosen", "Claude Code"]);
+    assert_eq!(choices(ui), ["None", "Claude Code"]);
     ui.row("Answer With", "The A5OS sandbox is missing");
     capture_styles(ui, "no-sandbox");
     switch(ui, "Activity", false).set_active(true);
@@ -943,7 +1040,7 @@ fn foreign_copies(ui: &Ui) {
     ui.delete("bin/codex");
     ui.delete(".local/bin/claude");
     reopen();
-    ui.row("Claude Code", "Not installed");
+    ui.row("Claude Code", "Anthropic · Not installed");
     // Only the helper knows about its sign-ins, and it is gone here.
     assert!(!ui.has(LEFTOVER.0));
     // Nothing on this page may contact npm for a copy A5OS does not manage.
@@ -975,7 +1072,7 @@ fn stops_with_settings(ui: &Ui) {
 #[ignore = "started by ai_page"]
 fn install_until_killed() {
     let ui = Ui::new();
-    ui.click("Install…");
+    ui.install_claude();
     ui.answer("Install Claude Code?", "Install");
     spin(Duration::from_secs(20));
 }

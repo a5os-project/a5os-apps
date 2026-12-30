@@ -8,10 +8,10 @@ use gtk::{
 use super::{Editor, button};
 
 pub struct Find {
-    pub panel: gtk::Box,
+    pub panel: gtk::Revealer,
     query: gtk::Entry,
     replacement: gtk::Entry,
-    replace_row: gtk::Box,
+    replace_row: gtk::Revealer,
     feedback: gtk::Label,
     pending: std::cell::Cell<Option<glib::SourceId>>,
     reveal: std::cell::Cell<Option<glib::SourceId>>,
@@ -19,8 +19,7 @@ pub struct Find {
 
 impl Find {
     pub fn new() -> Self {
-        let panel = gtk::Box::new(Vertical, 6);
-        panel.set_visible(false);
+        let panel = gtk::Box::new(Vertical, 0);
         panel.add_css_class("a5os-toolbar");
         let row = gtk::Box::new(Horizontal, 6);
         let query = gtk::Entry::builder()
@@ -29,8 +28,12 @@ impl Find {
             .width_chars(3)
             .hexpand(true)
             .build();
-        let feedback = gtk::Label::new(None);
-        feedback.add_css_class("caption");
+        query.update_property(&[gtk::accessible::Property::Label("Find text")]);
+        let feedback = gtk::Label::builder()
+            .css_classes(["a5os-caption"])
+            .margin_top(6)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
         row.append(&query);
         feedback.set_xalign(0.);
         feedback.set_visible(false);
@@ -42,7 +45,7 @@ impl Find {
         row.append(&button("go-down-symbolic", "Next Match (F3)", "win.next"));
         row.append(&button(
             "edit-find-replace-symbolic",
-            "Show or Hide Replace",
+            "Toggle Replace",
             "win.toggle-replace",
         ));
         row.append(&button(
@@ -51,12 +54,14 @@ impl Find {
             "win.hide-find",
         ));
         let replace_row = gtk::Box::new(Horizontal, 6);
+        replace_row.set_margin_top(6);
         let replacement = gtk::Entry::builder()
             .placeholder_text("With")
             .tooltip_text("Replace with")
             .width_chars(3)
             .hexpand(true)
             .build();
+        replacement.update_property(&[gtk::accessible::Property::Label("Replace with")]);
         replace_row.append(&replacement);
         for (label, action) in [
             ("Replace", "win.replace-one"),
@@ -66,11 +71,16 @@ impl Find {
             b.set_action_name(Some(action));
             replace_row.append(&b);
         }
+        let replace_row =
+            a5os_appearance::motion::revealer(&replace_row, gtk::RevealerTransitionType::SlideDown);
         panel.append(&row);
         panel.append(&replace_row);
         panel.append(&feedback);
         Self {
-            panel,
+            panel: a5os_appearance::motion::revealer(
+                &panel,
+                gtk::RevealerTransitionType::SlideDown,
+            ),
             query,
             replacement,
             replace_row,
@@ -92,6 +102,10 @@ impl Find {
     fn message(&self, message: &str) {
         self.feedback.set_label(message);
         self.feedback.set_visible(!message.is_empty());
+        if !message.is_empty() && self.panel.reveals_child() {
+            self.feedback
+                .announce(message, gtk::AccessibleAnnouncementPriority::Low);
+        }
     }
 }
 
@@ -100,14 +114,18 @@ impl Editor {
         self.action("find", &["<Control>f"], |e| e.show_find(false));
         self.action("replace", &["<Control>h"], |e| e.show_find(true));
         self.action("toggle-replace", &[], |e| {
-            e.find
-                .replace_row
-                .set_visible(!e.find.replace_row.is_visible());
+            let show = !e.find.replace_row.reveals_child();
+            e.find.replace_row.set_reveal_child(show);
+            if show {
+                e.find.replacement.grab_focus();
+            } else {
+                e.find.query.grab_focus_without_selecting();
+            }
         });
         self.action("hide-find", &["Escape"], |e| {
             e.find.cancel_search();
             e.find.message("");
-            e.find.panel.set_visible(false);
+            e.find.panel.set_reveal_child(false);
             e.view.grab_focus();
         });
         self.action("next", &["F3", "<Control>g"], |e| e.search(false, false));
@@ -132,7 +150,7 @@ impl Editor {
                     e.search(true, false);
                     return glib::Propagation::Stop;
                 }
-                if key == Key::Tab && modifiers.is_empty() && e.find.replace_row.is_visible() {
+                if key == Key::Tab && modifiers.is_empty() && e.find.replace_row.reveals_child() {
                     e.find.replacement.grab_focus();
                     return glib::Propagation::Stop;
                 }
@@ -196,8 +214,8 @@ impl Editor {
     }
 
     fn show_find(&self, replace: bool) {
-        self.find.panel.set_visible(true);
-        self.find.replace_row.set_visible(replace);
+        self.find.replace_row.set_reveal_child(replace);
+        self.find.panel.set_reveal_child(true);
         if let Some((a, b)) = self.buffer.selection_bounds()
             && a.line() == b.line()
             && b.offset() - a.offset() < 1024
@@ -248,7 +266,7 @@ impl Editor {
 
     fn search(self: &std::rc::Rc<Self>, reverse: bool, include_current: bool) {
         self.find.cancel_search();
-        if !self.find.panel.is_visible() {
+        if !self.find.panel.reveals_child() {
             self.show_find(false);
             return;
         }

@@ -61,13 +61,14 @@ fn wireless() -> Objects {
 
 #[test]
 fn active_radio_wins_and_an_open_network_is_not_a_saved_secured_one() {
-    let rows = network(&wireless());
-    assert_eq!(rows.len(), 4);
+    let (rows, radios) = network(&wireless());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(radios[0].choices.len(), 1);
     assert_eq!(rows[1].detail, "Connected · 30%");
     assert!(matches!(rows[1].action, Some(Action::Disconnect(_))));
-    assert!(
-        matches!(&rows[2].action,Some(Action::Join {secure:false,ap,..}) if ap.as_str()=="/public")
-    );
+    let public = &radios[0].choices[0];
+    assert_eq!(public.security, wifi::Security::Open);
+    assert_eq!(public.ap.as_str(), "/public");
 }
 
 #[test]
@@ -79,7 +80,8 @@ fn hardware_block_does_not_offer_a_power_switch_or_scan() {
         .get_mut(NM)
         .unwrap()
         .insert("WirelessHardwareEnabled".into(), false.to_variant());
-    let rows = network(&objects);
+    let (rows, radios) = network(&objects);
+    assert!(radios.is_empty());
     assert_eq!(rows.len(), 1);
     assert!(rows[0].action.is_none());
 }
@@ -167,4 +169,96 @@ fn bluetooth_keeps_duplicate_names_distinct_and_checks_battery_levels() {
     assert_eq!(rows[2].detail, "Nearby · 02:00:00:00:00:01 · 0% battery");
     assert_eq!(rows[3].detail, "Nearby · 02:00:00:00:00:02");
     assert!(rows[2].action != rows[3].action);
+}
+
+#[test]
+fn active_ap_survives_partial_scans_and_is_not_offered_for_join() {
+    let mut objects = wireless();
+    objects
+        .get_mut(&path("/radio"))
+        .unwrap()
+        .get_mut(WIFI)
+        .unwrap()
+        .insert("AccessPoints".into(), vec![path("/strong")].to_variant());
+    let (rows, radios) = network(&objects);
+    assert_eq!(rows[1].title, "Lounge");
+    assert_eq!(rows[1].icon, "network-wireless-signal-ok-symbolic");
+    assert!(radios[0].choices.is_empty());
+}
+
+#[test]
+fn device_state_controls_status_and_actions_even_without_an_active_ap() {
+    let mut objects = wireless();
+    let radio = objects.get_mut(&path("/radio")).unwrap();
+    radio
+        .get_mut(WIFI)
+        .unwrap()
+        .insert("ActiveAccessPoint".into(), path("/").to_variant());
+    for (state, status, button) in [
+        (60u32, "Connecting…", "Cancel"),
+        (100, "Connected", "Disconnect"),
+        (110, "Disconnecting…", ""),
+    ] {
+        objects
+            .get_mut(&path("/radio"))
+            .unwrap()
+            .get_mut(DEVICE)
+            .unwrap()
+            .insert("State".into(), state.to_variant());
+        let (rows, _) = network(&objects);
+        assert_eq!(rows[1].detail, status);
+        assert_eq!(rows[1].label, button);
+        assert_eq!(rows[1].action.is_some(), state != 110);
+    }
+}
+
+#[test]
+fn inactive_radio_uses_strongest_ap_per_security_and_filters_hidden_ssids() {
+    let mut objects = wireless();
+    objects
+        .get_mut(&path("/radio"))
+        .unwrap()
+        .get_mut(DEVICE)
+        .unwrap()
+        .insert("State".into(), 30u32.to_variant());
+    let (rows, radios) = network(&objects);
+    assert_eq!(rows.len(), 1);
+    let choices = &radios[0].choices;
+    assert_eq!(choices.len(), 2);
+    assert_eq!(choices[0].ap.as_str(), "/strong");
+    assert_eq!(choices[1].ap.as_str(), "/public");
+}
+
+#[test]
+fn wifi_off_keeps_only_the_power_control() {
+    let mut objects = wireless();
+    objects
+        .get_mut(&path(ROOT))
+        .unwrap()
+        .get_mut(NM)
+        .unwrap()
+        .insert("WirelessEnabled".into(), false.to_variant());
+    let (rows, radios) = network(&objects);
+    assert!(radios.is_empty());
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].action, Some(Action::Power(_, false))));
+}
+
+#[test]
+fn active_connection_can_supply_the_ap_while_the_radio_is_connecting() {
+    let mut objects = wireless();
+    let radio = objects.get_mut(&path("/radio")).unwrap();
+    let device = radio.get_mut(DEVICE).unwrap();
+    device.insert("State".into(), 50u32.to_variant());
+    device.insert("ActiveConnection".into(), path("/connecting").to_variant());
+    radio.get_mut(WIFI).unwrap().remove("ActiveAccessPoint");
+    objects.entry(path("/connecting")).or_default().insert(
+        "org.freedesktop.NetworkManager.Connection.Active".into(),
+        props([("SpecificObject", path("/strong").to_variant())]),
+    );
+    let (rows, radios) = network(&objects);
+    assert_eq!(rows[1].title, "Lounge");
+    assert_eq!(rows[1].detail, "Connecting… · 90%");
+    assert_eq!(rows[1].label, "Cancel");
+    assert_eq!(radios[0].choices.len(), 1);
 }

@@ -12,6 +12,11 @@ window.monitor .navigation-sidebar row.tools { margin-top: 16px; }
 window.monitor .navigation-sidebar row.resource:selected .metric-title { color: var(--a5os-sunset); }
 window.monitor .titles { padding-top: 5px; padding-bottom: 5px; }
 window.monitor .property { font-weight: 550; }
+window.monitor .plot:focus-visible {
+  outline: 2px solid var(--a5os-focus);
+  outline-offset: 1px;
+  border-radius: var(--a5os-radius-control);
+}
 window.monitor .cpu { color: var(--a5os-sunset); }
 window.monitor .ram { color: var(--a5os-teal, currentColor); }
 window.monitor .disk { color: var(--a5os-blue, currentColor); }

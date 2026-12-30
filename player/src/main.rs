@@ -22,9 +22,9 @@ fn active(f: impl FnOnce(&Player)) {
     }
 }
 
-fn action(icon: &str, tip: &str, handler: impl Fn(&Player) + 'static) -> gtk::Button {
+fn action(icon: &str, tip: &str, name: &str) -> gtk::Button {
     let button = a5os_ui::button(icon, tip);
-    button.connect_clicked(move |_| active(&handler));
+    button.set_action_name(Some(name));
     button
 }
 
@@ -54,9 +54,11 @@ struct Player {
     window: gtk::ApplicationWindow,
     video: gtk::GLArea,
     title: gtk::Label,
-    status: gtk::Box,
+    status: gtk::ScrolledWindow,
+    loading: gtk::Spinner,
     controls: Controls,
-    feedback: gtk::Label,
+    feedback: gtk::Revealer,
+    feedback_label: gtk::Label,
     hide_feedback: RefCell<Option<glib::SourceId>>,
     pending_seek: RefCell<Option<glib::SourceId>>,
     pending_click: RefCell<Option<glib::SourceId>>,
@@ -80,6 +82,21 @@ impl Player {
             .build();
         a5os_ui::style_window(&window);
         window.set_icon_name(Some("org.a5os.Player"));
+        for (name, handler) in [
+            ("open", (|p: &Player| p.choose(false)) as fn(&Player)),
+            ("play", Self::toggle),
+            ("mute", Self::toggle_mute),
+            ("back", |p| p.jump(-10.)),
+            ("forward", |p| p.jump(10.)),
+            ("fullscreen", Self::toggle_fullscreen),
+            ("compact", Self::toggle_compact),
+        ] {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate(move |_, _| active(handler));
+            window.add_action(&action);
+        }
+        app.set_accels_for_action("win.open", &["<Ctrl>o"]);
+        app.set_accels_for_action("window.close", &["<Ctrl>q", "<Ctrl>w"]);
         let header = a5os_ui::header("Player");
         let title = gtk::Label::new(Some("Player"));
         title.add_css_class("heading");
@@ -88,18 +105,21 @@ impl Player {
         header.pack_start(&action(
             "document-open-symbolic",
             "Open media (Ctrl+O)",
-            |p| p.choose(false),
+            "win.open",
         ));
+        let loading = gtk::Spinner::builder().visible(false).build();
+        loading.update_property(&[gtk::accessible::Property::Label("Opening media")]);
+        header.pack_start(&loading);
         let fullscreen = action(
             "view-fullscreen-symbolic",
-            "Fullscreen (F)",
-            Self::toggle_fullscreen,
+            "Enter Fullscreen (F)",
+            "win.fullscreen",
         );
         header.pack_end(&fullscreen);
         let compact = action(
             "view-restore-symbolic",
-            "Compact mode (P)",
-            Self::toggle_compact,
+            "Enter Compact View (P)",
+            "win.compact",
         );
         header.pack_end(&compact);
         window.set_titlebar(Some(&header));
@@ -163,7 +183,9 @@ impl Player {
         });
         video.add_controller(click);
         overlay.set_child(Some(&video));
-        let status = gtk::Box::new(Vertical, 0);
+        let status = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
         status.add_css_class("player-status");
         overlay.add_overlay(&status);
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
@@ -177,17 +199,23 @@ impl Player {
         overlay.add_controller(drop);
         layout.append(&overlay);
 
-        let feedback = gtk::Label::builder()
+        let feedback_label = gtk::Label::builder()
+            .css_classes(["osd", "numeric", "player-feedback"])
+            .build();
+        let feedback = gtk::Revealer::builder()
+            .child(&feedback_label)
+            .transition_type(gtk::RevealerTransitionType::Crossfade)
+            .transition_duration(110)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::End)
             .margin_bottom(16)
-            .css_classes(["osd", "numeric", "player-feedback"])
             .can_target(false)
-            .visible(false)
             .build();
         overlay.add_overlay(&feedback);
         let controls = Controls::new(&overlay);
-        controls.bar.connect_map(|_| active(Self::sync_position));
+        controls
+            .bar
+            .connect_reveal_child_notify(|_| active(Self::sync_position));
         layout.append(&controls.bar);
         window.set_child(Some(&layout));
 
@@ -204,6 +232,14 @@ impl Player {
                 p.controls.set_visible(
                     p.loaded.get() && p.previous_size.get().is_none() && !w.is_fullscreen(),
                 );
+                let tip = if w.is_fullscreen() {
+                    "Exit Fullscreen (F)"
+                } else {
+                    "Enter Fullscreen (F)"
+                };
+                p.fullscreen.set_tooltip_text(Some(tip));
+                p.fullscreen
+                    .update_property(&[gtk::accessible::Property::Label(tip)]);
                 p.fullscreen.set_icon_name(if w.is_fullscreen() {
                     "view-restore-symbolic"
                 } else {
@@ -223,8 +259,10 @@ impl Player {
             title,
             video,
             status,
+            loading,
             controls,
             feedback,
+            feedback_label,
             hide_feedback: RefCell::new(None),
             pending_seek: RefCell::new(None),
             pending_click: RefCell::new(None),
@@ -246,10 +284,6 @@ impl Player {
         use glib::Propagation::{Proceed, Stop};
 
         let mods = mods & gtk::accelerator_get_default_mod_mask();
-        if key == Key::q && mods == gdk::ModifierType::CONTROL_MASK {
-            self.window.close();
-            return Stop;
-        }
         // Enter activates focused buttons. Keep Space for playback even when
         // a dismissed popover has returned focus to its menu button.
         if let Some(focus) = GtkWindowExt::focus(&self.window) {
@@ -266,22 +300,26 @@ impl Player {
                 return Proceed;
             }
         }
+        let run = |action| {
+            let _ = WidgetExt::activate_action(&self.window, action, None);
+        };
         let ctrl = mods == gdk::ModifierType::CONTROL_MASK;
         match key {
-            Key::o if ctrl => self.choose(false),
-            Key::slash if ctrl && self.controls.bar.is_mapped() => self.controls.shortcuts.popup(),
+            Key::slash if ctrl && self.controls.bar.reveals_child() => {
+                self.controls.shortcuts.popup()
+            }
             _ if !mods.is_empty() => return Proceed,
-            Key::p => self.toggle_compact(),
-            Key::f => self.toggle_fullscreen(),
+            Key::p => run("win.compact"),
+            Key::f => run("win.fullscreen"),
             Key::Escape if self.window.is_fullscreen() => self.window.unfullscreen(),
             Key::Escape if self.previous_size.get().is_some() => self.toggle_compact(),
-            Key::space => self.toggle(),
+            Key::space => run("win.play"),
             _ if !self.loaded.get() => return Proceed,
-            Key::Left => self.jump(-10.),
-            Key::Right => self.jump(10.),
+            Key::Left => run("win.back"),
+            Key::Right => run("win.forward"),
             Key::Up => self.set_volume(self.controls.volume.value() + 5.),
             Key::Down => self.set_volume(self.controls.volume.value() - 5.),
-            Key::m => self.toggle_mute(),
+            Key::m => run("win.mute"),
             Key::s => self.command(&["cycle", "sub-visibility"]),
             Key::Home => self.seek_to(0.),
             _ if let Some(digit) = key.to_unicode().and_then(|c| c.to_digit(10)) => {
@@ -293,16 +331,12 @@ impl Player {
     }
 
     fn show(&self, icon: &str, title: &str, message: &str, open: bool) {
-        while let Some(child) = self.status.first_child() {
-            self.status.remove(&child);
-        }
         let view = a5os_ui::empty_state(icon, title, message);
-        self.status.append(&view);
+        self.status.set_child(Some(&view));
         if open {
-            let button = gtk::Button::with_label("Open Media…");
-            button.set_css_classes(&["suggested-action", "a5os-primary", "pill"]);
+            let button = a5os_ui::primary_button("Open Media…");
             button.set_halign(gtk::Align::Center);
-            button.connect_clicked(|_| active(|p| p.choose(false)));
+            button.set_action_name(Some("win.open"));
             view.append(&button);
         }
         self.status.set_visible(true);
@@ -318,10 +352,12 @@ impl Player {
     }
 
     fn clear_pending(&self) {
+        self.loading.stop();
+        self.loading.set_visible(false);
         cancel(&self.pending_click);
         cancel(&self.pending_seek);
         cancel(&self.hide_feedback);
-        self.feedback.set_visible(false);
+        self.feedback.set_reveal_child(false);
     }
 
     fn idle(&self) {
@@ -361,7 +397,6 @@ impl Player {
     fn toggle_compact(&self) {
         if let Some((w, h)) = self.previous_size.take() {
             self.window.set_default_size(w, h);
-            self.compact.set_tooltip_text(Some("Compact mode (P)"));
             self.controls.set_visible(self.loaded.get());
         } else if self.loaded.get() && !self.window.is_fullscreen() {
             self.previous_size
@@ -369,8 +404,15 @@ impl Player {
             self.controls.set_visible(false);
             self.window.unmaximize();
             self.window.set_default_size(420, 285);
-            self.compact.set_tooltip_text(Some("Restore player (P)"));
         }
+        let tip = if self.previous_size.get().is_some() {
+            "Restore Player (P)"
+        } else {
+            "Enter Compact View (P)"
+        };
+        self.compact.set_tooltip_text(Some(tip));
+        self.compact
+            .update_property(&[gtk::accessible::Property::Label(tip)]);
     }
 
     fn toggle_fullscreen(&self) {
@@ -416,6 +458,8 @@ impl Player {
             return;
         }
         self.reset_playback();
+        self.loading.set_visible(true);
+        self.loading.start();
         self.status.set_visible(false);
         self.controls.set_visible(false);
         for (i, file) in files.iter().enumerate() {
@@ -444,12 +488,12 @@ impl Player {
             self.choose(false);
         } else if self.paused.get() || self.eof.get() {
             self.resume();
-            if !self.controls.bar.is_mapped() {
+            if !self.controls.bar.reveals_child() {
                 self.flash("Playing");
             }
         } else {
             self.command(&["set", "pause", "yes"]);
-            if !self.controls.bar.is_mapped() {
+            if !self.controls.bar.reveals_child() {
                 self.flash("Paused");
             }
         }
@@ -458,15 +502,15 @@ impl Player {
     fn flash(&self, text: &str) {
         cancel(&self.hide_feedback);
         self.controls.hide_preview();
-        self.feedback.set_label(text);
-        self.feedback.set_visible(true);
+        self.feedback_label.set_label(text);
+        self.feedback.set_reveal_child(true);
         self.hide_feedback
             .replace(Some(glib::timeout_add_local_once(
                 Duration::from_millis(950),
                 || {
                     active(|p| {
                         p.hide_feedback.take();
-                        p.feedback.set_visible(false);
+                        p.feedback.set_reveal_child(false);
                     });
                 },
             )));
@@ -525,10 +569,10 @@ impl Player {
         self.flash(&format!("{seconds:+.0} s   {}", clock(target)));
     }
 
-    // Keep MPRIS current even when the timeline is hidden. Catch up on map
+    // Keep MPRIS current even when the timeline is hidden. Catch up on reveal
     // so leaving fullscreen or compact view while paused shows the last seek.
     fn sync_position(&self) {
-        if self.controls.bar.is_mapped() && self.pending_seek.borrow().is_none() {
+        if self.controls.bar.reveals_child() && self.pending_seek.borrow().is_none() {
             self.controls.set_position(self.position.get());
         }
     }
@@ -677,7 +721,7 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     app.connect_startup(|_| {
-        a5os_ui::init();
+        a5os_appearance::init();
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(

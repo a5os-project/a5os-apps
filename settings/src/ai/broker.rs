@@ -63,7 +63,9 @@ impl Broker {
         let installed = host.system("/usr/lib/a5os/actions").is_file();
         let permissions = adw::PreferencesGroup::builder()
             .title("Permissions")
-            .description("Names are reported by each client. Revoking applies at once.")
+            .description(
+                "Clients report their own names. Revoking access takes effect immediately.",
+            )
             .visible(installed)
             .build();
         let changes = adw::PreferencesGroup::builder()
@@ -153,14 +155,15 @@ impl Broker {
             None => rows.push(info(&self.permissions, "Permissions are unavailable", "")),
             Some(grants) if grants.is_empty() => rows.push(info(
                 &self.permissions,
-                "Nothing is allowed",
-                "Clients ask when they first need something",
+                "No saved permissions",
+                "Clients ask before using desktop features",
             )),
             Some(grants) => {
                 // An unknown scope gets a row too. Hiding it would hide access.
                 for (id, client, scope, time) in grants {
                     let text = format!("{}  ·  Allowed\u{a0}{}", scope_title(&scope), date(time));
                     let row = info(&self.permissions, &self.name(&client), &text);
+                    row.add_prefix(&self.icon(&client));
                     let revoke = gtk::Button::builder()
                         .label("Revoke")
                         .valign(gtk::Align::Center)
@@ -218,6 +221,7 @@ impl Broker {
                 text = format!("{text}\n{reason}");
             }
             let row = info(&self.changes, &self.name(&client), &text);
+            row.add_prefix(&self.icon(&client));
             let undo = gtk::Button::builder()
                 .label("Undo")
                 .valign(gtk::Align::Center)
@@ -246,6 +250,28 @@ impl Broker {
             }
             broker.load();
         });
+    }
+
+    fn icon(&self, client: &str) -> gtk::Image {
+        if let Some(id) = client.strip_prefix("label:")
+            && self
+                .catalog
+                .as_ref()
+                .is_some_and(|catalog| catalog.client(id).is_some())
+        {
+            return super::icon(id, 28);
+        }
+        let icon = if client == "person" {
+            "system-search-symbolic"
+        } else if client.starts_with("workspace:") {
+            "video-display-symbolic"
+        } else {
+            "utilities-terminal-symbolic"
+        };
+        gtk::Image::builder()
+            .icon_name(icon)
+            .width_request(28)
+            .build()
     }
 
     fn name(&self, client: &str) -> String {

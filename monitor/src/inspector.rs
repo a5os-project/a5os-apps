@@ -224,7 +224,8 @@ pub(crate) fn open(window: &adw::ApplicationWindow, target: Target, initial: &st
     let overlay = adw::ToastOverlay::new();
     let body = gtk::Box::new(Vertical, 12);
     body.set_css_classes(&["a5os-page", "inspector"]);
-    let tabs = gtk::Stack::builder().vexpand(true).build();
+    let tabs = a5os_appearance::motion::crossfade();
+    tabs.set_vexpand(true);
     let switcher = gtk::StackSwitcher::builder().stack(&tabs).build();
     body.append(&switcher);
     body.append(&tabs);
@@ -324,7 +325,7 @@ pub(crate) fn open(window: &adw::ApplicationWindow, target: Target, initial: &st
                 Detail::Threads(Some(rows), schedule) => threads.update(rows, schedule),
                 Detail::Threads(None, _) => threads.unavailable(),
                 Detail::Paths(entries) => {
-                    let view = if network.page.is_mapped() {
+                    let view = if tabs.visible_child_name().as_deref() == Some("Network") {
                         &network
                     } else {
                         &files

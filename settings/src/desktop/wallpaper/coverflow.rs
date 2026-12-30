@@ -27,6 +27,11 @@ mod imp {
 
     impl ObjectImpl for Carousel {}
     impl WidgetImpl for Carousel {
+        fn unmap(&self) {
+            self.obj().slide(0);
+            self.parent_unmap();
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             if let Some(picker) = self.picker.borrow().upgrade() {
                 self.obj().draw(snapshot, &picker);
@@ -160,6 +165,7 @@ fn relative(i: usize, selected: usize, count: usize, offset: f32) -> f32 {
 impl Carousel {
     pub(super) fn attach(&self, picker: &Rc<Picker>) {
         self.imp().picker.replace(Rc::downgrade(picker));
+        self.set_accessible_role(gtk::AccessibleRole::Img);
         self.add_css_class("coverflow");
         self.set_overflow(gtk::Overflow::Hidden);
     }
@@ -181,7 +187,11 @@ impl Carousel {
         imp.offset.set(start);
         imp.tick
             .replace(Some(self.add_tick_callback(move |widget, clock| {
-                let progress = ((clock.frame_time() - time) as f32 / DURATION_US).clamp(0., 1.);
+                let progress = if widget.settings().is_gtk_enable_animations() {
+                    ((clock.frame_time() - time) as f32 / DURATION_US).clamp(0., 1.)
+                } else {
+                    1.
+                };
                 widget.imp().offset.set(start * (1. - progress).powi(3));
                 widget.queue_draw();
                 if progress >= 1. {

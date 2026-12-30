@@ -1,4 +1,5 @@
 //! Capture one accelerator without overwriting secondary shortcuts.
+use super::shortcuts::keys;
 use crate::widgets::error;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -82,7 +83,8 @@ fn conflict(prefs: &gio::Settings, key: &str, accel: &str) -> Option<String> {
 }
 
 fn valid(key: gdk::Key, mods: gdk::ModifierType) -> bool {
-    gtk::accelerator_valid(key, mods)
+    // GTK reserves Tab for focus traversal, but Mutter accepts e.g. Super+Tab.
+    (gtk::accelerator_valid(key, mods) || key == gdk::Key::Tab)
         && (mods.intersects(
             gdk::ModifierType::CONTROL_MASK
                 | gdk::ModifierType::SUPER_MASK
@@ -94,23 +96,31 @@ fn valid(key: gdk::Key, mods: gdk::ModifierType) -> bool {
 
 pub(super) fn edit(row: &adw::ActionRow, prefs: &gio::Settings, key: &str) {
     let hint = if prefs.strv(key).len() > 1 {
-        "Press a new combination for the first shortcut. Other shortcuts stay assigned."
+        "Press a new combination to replace the first shortcut. Disable removes all shortcuts."
     } else {
-        "Press a new key combination. Escape cancels."
+        "Press a key combination, then Enter to save or Esc to cancel."
     };
     let dialog = adw::AlertDialog::new(Some(&row.title()), Some(hint));
     dialog.set_prefer_wide_layout(true);
-    let preview = gtk::Label::builder()
-        .label(format!("Current · {}", row.subtitle().unwrap_or_default()))
+    let status = gtk::Label::builder()
+        .label("Current shortcut")
         .wrap(true)
         .justify(gtk::Justification::Center)
-        .css_classes(["heading"])
-        .hexpand(true)
+        .css_classes(["a5os-caption"])
         .build();
+    let preview = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .halign(gtk::Align::Center)
+        .spacing(6)
+        .build();
+    keys::render(&preview, &prefs.get::<Vec<String>>(key));
     let target = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
         .css_classes(["a5os-card"])
         .focusable(true)
         .build();
+    target.append(&status);
     target.append(&preview);
     dialog.set_extra_child(Some(&target));
     // Keep Enter away from Reset and Disable until explicitly tabbed to.
@@ -150,26 +160,30 @@ pub(super) fn edit(row: &adw::ActionRow, prefs: &gio::Settings, key: &str) {
             {
                 return glib::Propagation::Proceed;
             }
-            if pressed == gdk::Key::Escape
-                || pressed == gdk::Key::Tab
-                || pressed == gdk::Key::ISO_Left_Tab
-                || (pressed == gdk::Key::Return && state.is_empty())
+            let mods = state & gtk::accelerator_get_default_mod_mask();
+            if (mods.is_empty() && matches!(pressed, gdk::Key::Escape | gdk::Key::Return))
+                || (matches!(pressed, gdk::Key::Tab | gdk::Key::ISO_Left_Tab)
+                    && (mods - gdk::ModifierType::SHIFT_MASK).is_empty())
             {
                 return glib::Propagation::Proceed;
             }
-            let mods = state & gtk::accelerator_get_default_mod_mask();
-            let pressed = pressed.to_lower();
+            let pressed = if pressed == gdk::Key::ISO_Left_Tab {
+                gdk::Key::Tab
+            } else {
+                pressed.to_lower()
+            };
             target.grab_focus();
             dialog.set_response_enabled("set", false);
+            status.remove_css_class("error");
+            preview.set_visible(true);
             if valid(pressed, mods) {
                 let accel = gtk::accelerator_name(pressed, mods);
+                keys::render(&preview, &[accel.to_string()]);
                 if let Some(other) = conflict(&prefs, &key, &accel) {
-                    preview.set_label(&format!(
-                        "{} is used by {other}",
-                        gtk::accelerator_get_label(pressed, mods)
-                    ));
+                    status.set_label(&format!("Already used by {other}"));
+                    status.add_css_class("error");
                 } else {
-                    preview.set_label(&gtk::accelerator_get_label(pressed, mods));
+                    status.set_label("New shortcut");
                     value.replace(accel.into());
                     dialog.set_response_enabled("set", true);
                     if let Some(set) = dialog.default_widget() {
@@ -177,7 +191,9 @@ pub(super) fn edit(row: &adw::ActionRow, prefs: &gio::Settings, key: &str) {
                     }
                 }
             } else {
-                preview.set_label("Include Ctrl, Alt or Super, or use a function key");
+                preview.set_visible(false);
+                status.add_css_class("error");
+                status.set_label("Include Ctrl, Alt or Super, or use a function key.");
             }
             glib::Propagation::Stop
         }

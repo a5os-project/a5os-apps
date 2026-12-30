@@ -19,7 +19,7 @@ fn main() -> glib::ExitCode {
         .build();
     app.set_accels_for_action("window.close", &["<Ctrl>w", "<Ctrl>q"]);
     app.connect_startup(|_| {
-        a5os_ui::init();
+        a5os_appearance::init();
         let style = gtk::CssProvider::new();
         style.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(
@@ -123,8 +123,8 @@ impl Calculator {
         let grid = gtk::Grid::builder()
             .row_homogeneous(true)
             .column_homogeneous(true)
-            .column_spacing(9)
-            .row_spacing(9)
+            .column_spacing(8)
+            .row_spacing(8)
             .vexpand(true)
             .css_classes(["keypad"])
             .build();
@@ -165,7 +165,7 @@ impl Calculator {
                 _ => label,
             };
             key.update_property(&[Property::Label(name)]);
-            if label == "AC" || label == "=" || label == "( )" {
+            if matches!(label, "AC" | "=" | "( )" | "⌫") {
                 key.set_tooltip_text(Some(name));
             }
             key.connect_clicked(glib::clone!(
@@ -194,11 +194,15 @@ impl Calculator {
             self,
             move |_| calc.press("=")
         ));
-        self.copy.connect_clicked(glib::clone!(
-            #[weak(rename_to = calc)]
-            self,
-            move |_| calc.copy_result()
-        ));
+        let weak = Rc::downgrade(self);
+        on_copy(&self.copy, move || {
+            weak.upgrade()?
+                .result
+                .borrow()
+                .as_ref()
+                .ok()
+                .map(|answer| answer.value.clone())
+        });
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let calc = self.clone();
@@ -252,12 +256,6 @@ impl Calculator {
         }
     }
 
-    fn copy_result(&self) {
-        if let Ok(result) = &*self.result.borrow() {
-            copy_value(&self.copy, &result.value);
-        }
-    }
-
     fn key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> bool {
         use gdk::{Key, ModifierType};
         if self.history.is_active() {
@@ -265,7 +263,7 @@ impl Calculator {
         }
         if state.contains(ModifierType::CONTROL_MASK) {
             match key {
-                Key::c if self.input.selection_bounds().is_none() => self.copy_result(),
+                Key::c if self.input.selection_bounds().is_none() => self.copy.emit_clicked(),
                 Key::h => self.history.popup(),
                 Key::v if self.committed.replace(false) => {
                     self.input.select_region(0, -1);
@@ -385,16 +383,44 @@ impl Calculator {
     }
 }
 
-fn copy_value(button: &gtk::Button, value: &str) {
-    button.clipboard().set_text(value);
-    button.set_icon_name("object-select-symbolic");
-    button.announce("Result copied", gtk::AccessibleAnnouncementPriority::Medium);
-    glib::timeout_add_local_once(
-        std::time::Duration::from_secs(1),
-        glib::clone!(
-            #[weak]
-            button,
-            move || button.set_icon_name("edit-copy-symbolic")
-        ),
-    );
+// Keep feedback local to the result that was copied. Repeated copies extend
+// the checkmark instead of letting an earlier timer clear it prematurely.
+fn on_copy(button: &gtk::Button, value: impl Fn() -> Option<String> + 'static) {
+    let icons = a5os_appearance::motion::crossfade();
+    for (name, icon) in [
+        ("copy", "edit-copy-symbolic"),
+        ("done", "object-select-symbolic"),
+    ] {
+        icons.add_named(&gtk::Image::from_icon_name(icon), Some(name));
+    }
+    button.set_child(Some(&icons));
+    let timer = Rc::new(Cell::new(None::<glib::SourceId>));
+    let pending = timer.clone();
+    icons.connect_unmap(move |icons| {
+        if let Some(id) = pending.take() {
+            id.remove();
+        }
+        icons.set_visible_child_name("copy");
+    });
+    button.connect_clicked(move |button| {
+        let Some(value) = value() else { return };
+        button.clipboard().set_text(&value);
+        button.announce("Result copied", gtk::AccessibleAnnouncementPriority::Medium);
+        icons.set_visible_child_name("done");
+        if let Some(id) = timer.take() {
+            id.remove();
+        }
+        let pending = timer.clone();
+        timer.set(Some(glib::timeout_add_local_once(
+            std::time::Duration::from_secs(1),
+            glib::clone!(
+                #[weak]
+                icons,
+                move || {
+                    pending.take();
+                    icons.set_visible_child_name("copy");
+                }
+            ),
+        )));
+    });
 }

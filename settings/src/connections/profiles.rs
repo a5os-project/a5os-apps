@@ -3,11 +3,14 @@ use crate::{services::*, widgets::info};
 use adw::prelude::*;
 use gtk::{gio, glib};
 
+mod tailscale;
+
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
 const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 
 pub fn profiles(page: &adw::PreferencesPage) {
+    panel(page, "Tailscale", tailscale::load);
     panel(page, "Saved Connections", load);
 }
 

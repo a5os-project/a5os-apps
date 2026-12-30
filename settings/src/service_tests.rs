@@ -18,8 +18,7 @@ pub fn service_controls(log: &str) {
         .default_height(720)
         .build();
     let open = |route: &str| {
-        let page = adw::PreferencesPage::new();
-        (crate::SECTIONS[crate::activation::section(route, None)].populate)(&page);
+        let page = crate::section_view(crate::activation::section(route), route);
         window.set_content(Some(&page));
         window.present();
     };
@@ -192,9 +191,30 @@ pub fn service_controls(log: &str) {
         device.root().is_none().then_some(())
     });
     open("vpn");
-    click("Connect");
+    let network_action = |title: &str, label: &str| {
+        wait(title, || {
+            let row = find(&window, &|row: &adw::ActionRow| row.title() == title)?;
+            find(&row, &|button: &gtk::Button| {
+                button.is_sensitive() && button.label().as_deref() == Some(label)
+            })
+        })
+        .emit_clicked();
+    };
+    network_action("Disconnected", "Connect");
+    wait("Tailscale address", || {
+        find(&window, &|row: &adw::ActionRow| {
+            row.subtitle().as_deref() == Some("Studio · 100.70.0.2")
+        })
+    });
+    network_action("Connected", "Disconnect");
+    wait("Tailscale disconnected", || {
+        find(&window, &|row: &adw::ActionRow| {
+            row.title() == "Disconnected"
+        })
+    });
+    network_action("Office", "Connect");
     check("ActivateConnection /profile");
-    click("Disconnect");
+    network_action("Office", "Disconnect");
     check("DeactivateConnection /active");
     let expand_profile = |name: &str| {
         let profile = wait(name, || {
@@ -221,22 +241,6 @@ pub fn service_controls(log: &str) {
     assert!(find(&vpn, &|entry| ipv4(entry) && entry != &dns).is_none());
     dns.emit_by_name::<()>("apply", &[]);
     check("nmcli connection modify path /profile ipv4.dns 192.0.2.1,192.0.2.2");
-    open("users");
-    let entry = wait("Full Name", || {
-        find(&window, &|entry: &adw::EntryRow| {
-            entry.is_sensitive() && entry.text() == "Alex"
-        })
-    });
-    entry.set_text("Alex Smith");
-    entry.emit_by_name::<()>("apply", &[]);
-    check("SetRealName Alex Smith");
-    click("Change Role");
-    let dialog = wait("role prompt", || window.visible_dialog());
-    dialog.force_close();
-    wait("dismissed role prompt", || {
-        window.visible_dialog().is_none().then_some(())
-    });
-    assert!(!logged("SetAccountType 1"));
     open("region");
     select("Formats", 2);
     assert_eq!(

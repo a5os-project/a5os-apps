@@ -14,6 +14,8 @@ struct Window {
     split: adw::OverlaySplitView,
     list: gtk::ListBox,
     page: gtk::ScrolledWindow,
+    content: gtk::Stack,
+    current: RefCell<Option<String>>,
     overlay: adw::ToastOverlay,
     spinner: gtk::Spinner,
     title: adw::WindowTitle,
@@ -143,6 +145,15 @@ impl Window {
         self.overlay.add_toast(toast);
     }
 
+    fn display(&self, drive: Option<&str>, page: &impl IsA<gtk::Widget>) {
+        let changed = self.current.borrow().as_deref() != drive;
+        if changed {
+            self.current.replace(drive.map(str::to_owned));
+            self.page.vadjustment().set_value(0.);
+        }
+        a5os_appearance::motion::replace_page(&self.content, page, changed);
+    }
+
     fn render(self: &Rc<Self>, result: Result<Vec<Drive>, String>, automatic: bool) {
         let previous = self.disks.take();
         let selected = self.list.selected_row().map(|row| row.index() as usize);
@@ -183,13 +194,16 @@ impl Window {
                 retry.set_halign(gtk::Align::Center);
                 retry.set_action_name(Some("win.refresh"));
                 state.append(&retry);
-                self.page.set_child(Some(&state));
+                self.display(None, &state);
             }
-            Ok(disks) if disks.is_empty() => self.page.set_child(Some(&a5os_ui::empty_state(
-                "drive-harddisk-symbolic",
-                "No disks found",
-                "Connect a drive with media to see it here.",
-            ))),
+            Ok(disks) if disks.is_empty() => self.display(
+                None,
+                &a5os_ui::empty_state(
+                    "drive-harddisk-symbolic",
+                    "No disks found",
+                    "Connect a drive with media to see it here.",
+                ),
+            ),
             Ok(disks) => {
                 for (n, d) in disks.iter().enumerate() {
                     if Some(&d.id) == selected {
@@ -214,7 +228,7 @@ fn activate(app: &adw::Application) {
         window.present();
         return;
     }
-    a5os_ui::init();
+    a5os_appearance::init();
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Disks")
@@ -251,19 +265,6 @@ fn activate(app: &adw::Application) {
     let list = gtk::ListBox::builder()
         .css_classes(["navigation-sidebar"])
         .build();
-    // When the compact switcher disappears, keep focus on the same drive.
-    // Letting GTK pick the last focusable sidebar row changes the selected disk.
-    split.connect_collapsed_notify(glib::clone!(
-        #[weak]
-        list,
-        move |split| {
-            if !split.is_collapsed()
-                && let Some(row) = list.selected_row()
-            {
-                row.grab_focus();
-            }
-        }
-    ));
     let sidebar = adw::ToolbarView::new();
     sidebar.add_css_class("a5os-sidebar");
     let sidebar_header = adw::HeaderBar::new();
@@ -276,14 +277,16 @@ fn activate(app: &adw::Application) {
             .build(),
     ));
     split.set_sidebar(Some(&sidebar));
+    let content = a5os_appearance::motion::page_stack();
+    content.add_child(&a5os_ui::empty_state(
+        "drive-harddisk-symbolic",
+        "Reading disks…",
+        "",
+    ));
     let page = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
-        .child(&a5os_ui::empty_state(
-            "drive-harddisk-symbolic",
-            "Reading disks…",
-            "",
-        ))
+        .child(&content)
         .build();
     window.set_content(Some(&split));
     let overlay = adw::ToastOverlay::new();
@@ -292,13 +295,7 @@ fn activate(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("Disks", "");
     header.set_title_widget(Some(&title));
-    let toggle = a5os_ui::button("sidebar-show-symbolic", "Show Drives");
-    toggle.set_visible(false);
-    toggle.connect_clicked(glib::clone!(
-        #[weak]
-        split,
-        move |_| split.set_show_sidebar(!split.shows_sidebar())
-    ));
+    let toggle = a5os_appearance::sidebar_button(&window, &split, &list, "Show Drives (F9)");
     header.pack_start(&toggle);
     let refresh = a5os_ui::button("view-refresh-symbolic", "Refresh (Ctrl+R)");
     refresh.set_action_name(Some("win.refresh"));
@@ -310,12 +307,13 @@ fn activate(app: &adw::Application) {
     split.set_content(Some(&toolbar));
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 720sp").unwrap());
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
-    narrow.add_setter(&toggle, "visible", Some(&true.to_value()));
     window.add_breakpoint(narrow);
     let this = Rc::new(Window {
         split,
         list,
         page,
+        content,
+        current: Default::default(),
         overlay,
         spinner,
         title,

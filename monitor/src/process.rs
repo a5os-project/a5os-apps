@@ -313,7 +313,7 @@ impl Mode {
     pub fn title(self) -> &'static str {
         match self {
             Self::Processes => "Processes",
-            Self::Users => "Users",
+            Self::Users => "Process Owners",
             Self::Details => "Details",
             Self::History => "App History",
         }

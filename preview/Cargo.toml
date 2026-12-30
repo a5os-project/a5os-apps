@@ -8,4 +8,5 @@ default-run = "a5os-preview"
 gtk.workspace = true
 adw.workspace = true
 a5os-ui.workspace = true
+a5os-appearance.workspace = true
 libc = "0.2"

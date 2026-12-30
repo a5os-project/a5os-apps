@@ -1,11 +1,14 @@
 use crate::widgets::*;
 use adw::prelude::*;
 use gtk::{gio, glib};
+mod accent;
 mod bindings;
+mod dock;
 mod shell;
 mod shortcuts;
 mod tiling;
 pub(crate) mod wallpaper;
+pub use dock::dock;
 pub use shortcuts::shortcuts;
 
 const DAY: &str = "/usr/share/backgrounds/a5os/horizon-day.jpg";
@@ -48,7 +51,29 @@ fn mode(
         .css_classes(["landscape"])
         .build();
     wallpaper::style_preview(&picture, path);
-    content.append(&picture);
+    // Both styles can use the same picture. Show the window colors independently.
+    let preview = gtk::Overlay::new();
+    preview.set_child(Some(&picture));
+    let window = gtk::Box::builder()
+        .css_classes(["sample-window", value])
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::End)
+        .can_target(false)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build();
+    let sidebar = gtk::Box::default();
+    sidebar.add_css_class("sample-sidebar");
+    let selection = gtk::Box::default();
+    selection.add_css_class("sample-selection");
+    selection.set_valign(gtk::Align::Start);
+    sidebar.append(&selection);
+    window.append(&sidebar);
+    let document = gtk::Box::default();
+    document.add_css_class("sample-document");
+    document.set_valign(gtk::Align::Start);
+    window.append(&document);
+    preview.add_overlay(&window);
+    content.append(&preview);
     content.append(&gtk::Label::new(Some(title)));
     button.set_child(Some(&content));
     button
@@ -74,32 +99,7 @@ pub fn appearance(page: &adw::PreferencesPage) {
     system.add_css_class("flat");
     style.set_header_suffix(Some(&system));
 
-    let colors = group(page, "Accent Color");
-    let swatches = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .homogeneous(true)
-        .min_children_per_line(1)
-        .max_children_per_line(2)
-        .css_classes(["swatches"])
-        .build();
-    // Wrap into two equal rows when ten swatches no longer fit.
-    for five in a5os_ui::ACCENTS.chunks(5) {
-        let strip = gtk::Box::builder().homogeneous(true).spacing(6).build();
-        for &(color, _, _) in five {
-            let button = choice(&prefs, "accent-color", color);
-            button.add_css_class("swatch");
-            button.add_css_class(color);
-            button.set_halign(gtk::Align::Center);
-            button.set_icon_name("object-select-symbolic");
-            let mut label = color.to_owned();
-            label[..1].make_ascii_uppercase();
-            button.set_tooltip_text(Some(&label));
-            button.update_property(&[gtk::accessible::Property::Label(&label)]);
-            strip.append(&button);
-        }
-        swatches.append(&strip);
-    }
-    colors.add(&swatches);
+    accent::controls(&group(page, "Accent Color"), &prefs);
     let desktop = group(page, "Desktop");
     switch(
         &desktop,
@@ -109,126 +109,6 @@ pub fn appearance(page: &adw::PreferencesPage) {
         "Animate windows and workspace transitions",
     );
     shell::controls(page);
-}
-
-const DOCK_SCHEMA: &str = "org.a5os.dock";
-const EDGES: [&str; 4] = ["LEFT", "RIGHT", "TOP", "BOTTOM"];
-
-pub fn dock(page: &adw::PreferencesPage) {
-    let layout = group(page, "A5OS Dock");
-    layout.set_description(Some(
-        "Drag apps from Lumen to pin them. Scroll over an app to switch windows or drop files on it to open them.",
-    ));
-    let Some(prefs) = settings(
-        &layout,
-        DOCK_SCHEMA,
-        &[
-            "dock-position",
-            "dash-max-icon-size",
-            "background-opacity",
-            "show-icons-notifications-counter",
-            "dock-fixed",
-            "autohide",
-            "intellihide",
-        ],
-    ) else {
-        return;
-    };
-    let edge = adw::ComboRow::builder()
-        .title("Position on Screen")
-        .model(&gtk::StringList::new(&["Left", "Right", "Top", "Bottom"]))
-        .build();
-    prefs
-        .bind("dock-position", &edge, "selected")
-        .mapping(|v, _| Some((EDGES.iter().position(|&s| Some(s) == v.str())? as u32).to_value()))
-        .set_mapping(|v, _| Some(EDGES.get(v.get::<u32>().ok()? as usize)?.to_variant()))
-        .build();
-    layout.add(&edge);
-    let size = adw::SpinRow::with_range(16., 44., 1.);
-    size.set_title("Maximum Icon Size (px)");
-    prefs.bind("dash-max-icon-size", &size, "value").build();
-    layout.add(&size);
-    let opacity = adw::SpinRow::with_range(0., 100., 1.);
-    opacity.set_title("Background Opacity (%)");
-    prefs
-        .bind("background-opacity", &opacity, "value")
-        .mapping(|v, _| Some((v.get::<f64>()? * 100.).round().to_value()))
-        .set_mapping(|v, _| Some((v.get::<f64>().ok()? / 100.).to_variant()))
-        .build();
-    layout.add(&opacity);
-    switch(
-        &layout,
-        &prefs,
-        "show-icons-notifications-counter",
-        "Notification Badges",
-        "Show counts on app icons unless Do Not Disturb is on",
-    );
-
-    let behavior = group(page, "Visibility");
-    let visibility = adw::ComboRow::builder()
-        .title("Hide Dock")
-        .model(&gtk::StringList::new(&["Never", "Smart", "Always"]))
-        .build();
-    let sync = |prefs: &gio::Settings, row: &adw::ComboRow| {
-        let mode = hiding(prefs);
-        row.set_selected(mode);
-        row.set_subtitle(match mode {
-            0 => "Keep the dock visible",
-            1 if !prefs.boolean("autohide") => "Move overlapping windows to reveal the dock",
-            1 => "Hide when windows overlap. Point at the screen edge to reveal.",
-            _ => "Point at the screen edge to reveal the dock",
-        });
-    };
-    sync(&prefs, &visibility);
-    visibility.set_sensitive(
-        ["dock-fixed", "autohide", "intellihide"]
-            .iter()
-            .all(|key| prefs.is_writable(key)),
-    );
-    prefs.connect_changed(
-        None,
-        glib::clone!(
-            #[weak]
-            visibility,
-            move |prefs, _| sync(prefs, &visibility)
-        ),
-    );
-    visibility.connect_selected_notify(move |row| {
-        let mode = row.selected();
-        if mode == hiding(&prefs) {
-            return;
-        }
-        // Use a separate delayed writer so the live bindings above remain immediate.
-        let writer = gio::Settings::new(DOCK_SCHEMA);
-        writer.delay();
-        let result = writer.set_boolean("dock-fixed", mode == 0).and_then(|_| {
-            if mode != 0 {
-                writer.set_boolean("autohide", true)?;
-                writer.set_boolean("intellihide", mode == 1)?;
-            }
-            Ok(())
-        });
-        if let Err(e) = result {
-            writer.revert();
-            sync(&prefs, row);
-            error(row, "Could not change visibility", &e.to_string());
-        } else {
-            writer.apply();
-        }
-    });
-    behavior.add(&visibility);
-}
-
-fn hiding(prefs: &gio::Settings) -> u32 {
-    if prefs.boolean("dock-fixed") {
-        0
-    } else if prefs.boolean("intellihide") {
-        1
-    } else if prefs.boolean("autohide") {
-        2
-    } else {
-        0
-    }
 }
 
 pub fn workspaces(page: &adw::PreferencesPage) {
@@ -331,23 +211,100 @@ pub(crate) mod tests {
     #[ignore = "requires tests/session.sh and a private GTK display"]
     fn desktop_bindings() {
         assert_eq!(std::env::var("GSETTINGS_BACKEND").as_deref(), Ok("memory"));
-        a5os_ui::init();
+        a5os_appearance::init();
         let interface = gio::Settings::new("org.gnome.desktop.interface");
-        let light = choice(&interface, "color-scheme", "prefer-light");
+        let panel = adw::PreferencesPage::new();
+        appearance(&panel);
+        let style = |scheme: &str| {
+            find(&panel, &|button: &gtk::ToggleButton| {
+                find(button, &|sample: &gtk::Box| {
+                    sample.has_css_class("sample-window") && sample.has_css_class(scheme)
+                })
+                .is_some()
+            })
+            .unwrap()
+        };
+        let light = style("prefer-light");
+        let dark = style("prefer-dark");
         interface.set_string("color-scheme", "prefer-dark").unwrap();
-        assert!(!light.is_active());
+        assert!(dark.is_active() && !light.is_active());
         light.emit_clicked();
         assert_eq!(interface.string("color-scheme"), "prefer-light");
         light.emit_clicked();
-        assert!(light.is_active());
+        assert!(light.is_active() && !dark.is_active());
+
+        let accent = interface.settings_schema().unwrap().key("accent-color");
+        let mut swatches = Vec::new();
+        for (color, _, _) in a5os_ui::ACCENTS {
+            let button = find(&panel, &|button: &gtk::ToggleButton| {
+                button.has_css_class("swatch") && button.has_css_class(color)
+            });
+            assert_eq!(button.is_some(), accent.range_check(&color.to_variant()));
+            if let Some(button) = button {
+                swatches.push((color, button));
+            }
+        }
+        for (color, button) in &swatches {
+            button.emit_clicked();
+            assert_eq!(interface.string("accent-color"), *color);
+            for (name, other) in &swatches {
+                assert_eq!(other.is_active(), name == color);
+            }
+        }
+        let custom = a5os_appearance::settings().unwrap();
+        let picker = find(&panel, &|button: &gtk::ToggleButton| {
+            button.has_css_class("custom")
+        })
+        .unwrap();
+        let window = adw::Window::builder().content(&panel).build();
+        let edit = || {
+            picker.emit_clicked();
+            let dialog = window.visible_dialog().unwrap();
+            let entry = find(&dialog, &|_: &gtk::Text| true).unwrap();
+            (dialog, entry)
+        };
+        let (dialog, entry) = edit();
+        let apply = find(&dialog, &|button: &gtk::Button| {
+            button.label().as_deref() == Some("Apply")
+        })
+        .unwrap();
+        entry.set_text("#abcd");
+        assert!(!apply.is_sensitive());
+        entry.set_text("#f00");
+        let hue = find(&dialog, &|_: &gtk::Scale| true).unwrap();
+        hue.set_value(120.);
+        assert_eq!(entry.text(), "#00FF00");
+        entry.set_text("#00A58F");
+        let expected = a5os_appearance::parse("#00A58F");
+        assert!(apply.is_sensitive());
+        apply.emit_clicked();
+        assert!(picker.is_active());
+        assert_eq!(a5os_appearance::active(&interface, &custom), expected);
+        assert!(swatches.iter().all(|(_, button)| !button.is_active()));
+        let (dialog, entry) = edit();
+        entry.set_text("fff");
+        dialog.force_close();
+        assert_eq!(a5os_appearance::active(&interface, &custom), expected);
+        // Choosing the same GNOME fallback must still turn off the custom fill.
+        let fallback = interface.string("accent-color");
+        let preset = &swatches
+            .iter()
+            .find(|(name, _)| *name == fallback)
+            .unwrap()
+            .1;
+        preset.emit_clicked();
+        assert!(preset.is_active() && !picker.is_active());
+        assert!(a5os_appearance::active(&interface, &custom).is_none());
+        custom.reset(a5os_appearance::KEY);
+        window.set_content(gtk::Widget::NONE);
+        window.destroy();
+        interface.reset("accent-color");
 
         let shell_settings = gio::Settings::new("org.gnome.shell");
         let disabled = "disabled-extensions";
         shell_settings
             .set_strv(disabled, ["example@local", "panel@a5os"])
             .unwrap();
-        let panel = adw::PreferencesPage::new();
-        shell::controls(&panel);
         let bar = find(&panel, &|row: &adw::SwitchRow| row.title() == "Top Bar").unwrap();
         let hide = find(&panel, &|row: &adw::SwitchRow| {
             row.title() == "Auto-hide Top Bar"
@@ -368,6 +325,22 @@ pub(crate) mod tests {
             shell_settings.get::<Vec<String>>(disabled),
             ["example@local", "controls@a5os"]
         );
+        menu.set_active(true);
+        for &(uuid, title, _) in shell::COMPONENTS {
+            let row = find(&panel, &|row: &adw::SwitchRow| row.title() == title).unwrap();
+            row.set_active(false);
+            assert_eq!(
+                shell_settings.get::<Vec<String>>(disabled),
+                ["example@local", uuid]
+            );
+            assert_eq!(hide.is_sensitive(), uuid != "panel@a5os");
+            shell_settings
+                .set_strv(disabled, ["example@local"])
+                .unwrap();
+            assert!(row.is_active() && hide.is_sensitive() && hide.is_active());
+        }
+        gio::Settings::new("org.a5os.panel").reset("auto-hide");
+        assert!(!hide.is_active());
         shell_settings.reset(disabled);
         assert!(bar.is_active() && menu.is_active());
         assert!(shell_settings.user_value("enabled-extensions").is_none());
@@ -380,39 +353,7 @@ pub(crate) mod tests {
         let page = adw::PreferencesPage::new();
         let fallback = group(&page, "Missing schema");
         assert!(settings(&fallback, "org.a5os.MissingForTest", &["missing"]).is_none());
-        let prefs = gio::Settings::new(DOCK_SCHEMA);
-        prefs.set_string("dock-position", "TOP").unwrap();
-        prefs.set_int("dash-max-icon-size", 56).unwrap();
-        prefs.set_double("background-opacity", 0.815).unwrap();
-        dock(&page);
-        let edge = find(&page, &|row: &adw::ComboRow| {
-            row.title() == "Position on Screen"
-        })
-        .unwrap();
-        assert_eq!(edge.selected(), 2);
-        let badges = find(&page, &|row: &adw::SwitchRow| {
-            row.title() == "Notification Badges"
-        })
-        .unwrap();
-        let key = "show-icons-notifications-counter";
-        prefs.set_boolean(key, false).unwrap();
-        assert!(!badges.is_active());
-        badges.set_active(true);
-        assert!(prefs.boolean(key));
-        // Displaying effective values must not clamp or round an existing preference on disk.
-        assert_eq!(prefs.int("dash-max-icon-size"), 56);
-        assert_eq!(prefs.double("background-opacity"), 0.815);
-        for (i, position) in EDGES.iter().enumerate() {
-            edge.set_selected(i as u32);
-            assert_eq!(prefs.string("dock-position"), *position);
-        }
-        prefs.set_string("dock-position", "RIGHT").unwrap();
-        assert_eq!(edge.selected(), 1);
-        let visibility = find(&page, &|row: &adw::ComboRow| row.title() == "Hide Dock").unwrap();
-        for index in [0, 2, 1] {
-            visibility.set_selected(index);
-            assert_eq!(hiding(&prefs), index);
-        }
+        dock::test_bindings();
         let wm = gio::Settings::new("org.gnome.mutter");
         wm.set_boolean("dynamic-workspaces", false).unwrap();
         workspaces(&page);
@@ -449,14 +390,20 @@ pub(crate) mod tests {
         })
         .unwrap();
         group.set_expanded(true);
-        tiling::tests::check_controls(&page, &tiles, &group);
+        tiling::tests::check_controls(&page, &tiles, &page);
         let width = find(&group, &|row: &adw::ActionRow| {
             row.title() == "Decrease Width"
         })
         .unwrap();
-        assert!(!width.subtitle().unwrap().contains("0x14"));
+        let has_cap = |row: &adw::ActionRow, key: &str| {
+            find(row, &|label: &gtk::Label| {
+                label.has_css_class("shortcut-key") && label.label() == key
+            })
+            .is_some()
+        };
+        assert!(has_cap(&width, "Super") && !has_cap(&width, "0x14"));
         tiles.set_strv("a5os-narrower", ["<Super>F8"]).unwrap();
-        assert!(width.subtitle().unwrap().contains("F8"));
+        assert!(has_cap(&width, "F8"));
         let search = find(&page, &|entry: &gtk::SearchEntry| {
             entry.placeholder_text().as_deref() == Some("Find an action or key combination")
         })
@@ -464,6 +411,9 @@ pub(crate) mod tests {
         group.set_expanded(false);
         search.set_text(" tiling  F8 ");
         assert!(group.is_expanded() && width.get_visible());
+        tiles.set_strv("a5os-narrower", ["<Super>F7"]).unwrap();
+        assert!(!width.get_visible() && !has_cap(&width, "F8"));
+        assert!(has_cap(&width, "F7"));
         search.set_text("unknown shortcut");
         assert!(!group.get_visible() && !width.get_visible());
         search.set_text("");
@@ -473,7 +423,35 @@ pub(crate) mod tests {
         assert!(!group.get_visible());
         search.set_text("");
         assert!(group.is_expanded() && width.get_visible());
-        let quick = find(&page, &|row: &adw::SwitchRow| row.title().contains("F12")).unwrap();
+        let chromium = find(&page, &|row: &adw::ActionRow| {
+            row.title() == "Open Chromium"
+        })
+        .unwrap();
+        search.set_text("Shift + Super + Enter");
+        assert!(chromium.get_visible() && has_cap(&chromium, "Enter") && has_cap(&chromium, "B"));
+        let actions = gio::Settings::new("org.a5os.shortcuts");
+        actions
+            .set_strv("a5os-browser", Vec::<&str>::new())
+            .unwrap();
+        assert!(!chromium.get_visible());
+        search.set_text("disabled chromium");
+        assert!(chromium.get_visible() && !has_cap(&chromium, "Enter"));
+        actions.reset("a5os-browser");
+        assert!(!chromium.get_visible());
+
+        let quick = find(&page, &|row: &adw::ActionRow| {
+            row.title().contains("Ghostty")
+        })
+        .unwrap();
+        search.set_text("terminal");
+        assert!(quick.get_visible() && !chromium.get_visible());
+        search.set_text("browser");
+        assert!(!quick.get_visible() && chromium.get_visible());
+        search.set_text("F12");
+        assert!(quick.get_visible() && has_cap(&quick, "F12"));
+        search.set_text("super+f11");
+        assert!(quick.get_visible());
+        let quick = find(&quick, &|_: &gtk::Switch| true).unwrap();
         quick.set_active(false);
         assert_eq!(terminal.get::<Vec<String>>(key), ["<Super>F11"]);
         quick.set_active(true);

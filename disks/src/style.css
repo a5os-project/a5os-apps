@@ -1,21 +1,25 @@
-.disk-item { padding: 6px 4px; }
-.disk-map {
+window.a5os .disk-item { padding: 6px var(--a5os-space-xs); }
+window.a5os .disk-map {
     border-radius: var(--a5os-radius-control);
     background: var(--a5os-outline);
 }
 window.a5os .volumes { padding: 0 var(--a5os-space-lg); }
-.disk-volume { padding: 12px 0; }
-.disk-dot {
+window.a5os .disk-volume { padding: var(--a5os-space-md) 0; }
+window.a5os .disk-dot {
     min-width: 10px;
     min-height: 10px;
     border-radius: 50%;
     color: var(--disk-color);
     background-color: currentColor;
 }
-.part0 { --disk-color: var(--a5os-secondary); }
-.part1 { --disk-color: var(--a5os-teal, var(--accent-color)); }
-.part2 { --disk-color: var(--a5os-tint); }
-.part3 { --disk-color: var(--a5os-blue, var(--window-fg-color)); }
-.disk-usage progress { background-color: var(--disk-color); }
-.disk-usage trough { background-color: var(--a5os-outline); }
+window.a5os .part0 { --disk-color: var(--a5os-secondary); }
+window.a5os .part1 { --disk-color: var(--a5os-teal, var(--accent-color)); }
+window.a5os .part2 { --disk-color: var(--a5os-tint); }
+window.a5os .part3 { --disk-color: var(--a5os-blue, var(--window-fg-color)); }
+window.a5os .disk-usage progress { background-color: var(--disk-color); }
+window.a5os .disk-usage trough { background-color: var(--a5os-outline); }
 window.a5os.compact .a5os-page { padding: var(--a5os-space-lg); }
+@media (prefers-contrast: more) {
+    window.a5os .disk-dot,
+    window.a5os .disk-usage { --disk-color: var(--window-fg-color); }
+}

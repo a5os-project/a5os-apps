@@ -6,5 +6,5 @@ Exec=a5os-settings
 Icon=org.a5os.Settings
 Terminal=false
 Categories=Settings;DesktopSettings;GTK;
-Keywords=A5OS;Appearance;Dock;Workspaces;Shortcuts;Network;Bluetooth;Display;Sound;Updates;About;
+Keywords=A5OS;Appearance;Dock;Workspaces;Shortcuts;Network;Wi-Fi;Bluetooth;VPN;Tailscale;Display;Color;Hardware;Printers;Sound;AI;Updates;About;
 StartupNotify=true

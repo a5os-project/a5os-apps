@@ -445,7 +445,7 @@ impl Table {
         self.count.set_label("");
         self.search.set_placeholder_text(Some(match mode {
             Mode::History => "Search name",
-            Mode::Users => "Search user or process",
+            Mode::Users => "Search owner or process",
             _ => "Search name or PID",
         }));
         self.store.remove_all();
@@ -537,9 +537,12 @@ impl Table {
             }
         }
         let n = self.total.get();
-        let kind = match self.mode.get() {
-            Mode::History => "apps",
-            Mode::Users => "users",
+        let kind = match (self.mode.get(), n) {
+            (Mode::History, 1) => "app",
+            (Mode::History, _) => "apps",
+            (Mode::Users, 1) => "owner",
+            (Mode::Users, _) => "owners",
+            (_, 1) => "process",
             _ => "processes",
         };
         let count = if query.is_empty() {

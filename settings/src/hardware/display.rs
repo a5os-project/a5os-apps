@@ -2,7 +2,18 @@
 use crate::widgets::{error, group, info};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
+
+mod canvas;
+mod geometry;
+mod layout;
+#[cfg(test)]
+mod tests;
+use layout::{Layout, global_scale};
 
 const BUS: &str = "org.gnome.Mutter.DisplayConfig";
 const PATH: &str = "/org/gnome/Mutter/DisplayConfig";
@@ -91,16 +102,13 @@ fn refresh(proxy: &gio::DBusProxy, slot: &adw::PreferencesGroup, content: &gtk::
             );
             return;
         };
-        if state.2.len() == 1 && single(&group, &proxy, &state) {
-            return;
-        }
         if let Some(layout) = Layout::new(&state) {
-            editor(&group, &content, &proxy, state, layout);
+            editor(&group, &content, &proxy, Rc::new(state), layout, None);
         } else {
             info(
                 &group,
                 "Layout unavailable",
-                "Mirrored, inactive and unsupported configurations are read-only",
+                "The current display configuration cannot be edited",
             );
             for (spec, modes, props) in &state.1 {
                 if let Some(current) = modes.iter().find(|mode| active(mode)) {
@@ -125,145 +133,6 @@ fn active(mode: &Mode) -> bool {
 
 fn label(mode: &Mode) -> String {
     format!("{} × {} · {:.2} Hz", mode.1, mode.2, mode.3)
-}
-
-fn single(group: &adw::PreferencesGroup, proxy: &gio::DBusProxy, state: &State) -> bool {
-    let ([(spec, modes, properties)], [logical]) = (state.1.as_slice(), state.2.as_slice()) else {
-        return false;
-    };
-    if logical.5.as_slice() != std::slice::from_ref(spec) || !logical.4 {
-        return false;
-    }
-    let Some(current) = modes.iter().position(active) else {
-        return false;
-    };
-    if !modes[current].5.contains(&logical.2) {
-        return false;
-    }
-    group.set_title(&glib::markup_escape_text(name(spec, properties)));
-    let apply = gtk::Button::builder()
-        .label("Apply")
-        .sensitive(false)
-        .valign(gtk::Align::Center)
-        .build();
-    group.set_header_suffix(Some(&apply));
-    let labels = gtk::StringList::new(&[]);
-    for mode in modes {
-        labels.append(&label(mode));
-    }
-    let resolution = adw::ComboRow::builder()
-        .title("Resolution and Refresh Rate")
-        .use_subtitle(true)
-        .model(&labels)
-        .selected(current as u32)
-        .build();
-    group.add(&resolution);
-    let scale = adw::ComboRow::builder().title("Display Scale").build();
-    set_scales(&scale, &modes[current], logical.2);
-    group.add(&scale);
-
-    let state = std::rc::Rc::new(state.clone());
-    resolution.connect_selected_notify(glib::clone!(
-        #[strong]
-        state,
-        #[weak]
-        scale,
-        move |row| {
-            if let Some(mode) = state.1[0].1.get(row.selected() as usize) {
-                set_scales(&scale, mode, state.2[0].2);
-            }
-        }
-    ));
-    for row in [&resolution, &scale] {
-        row.connect_selected_notify(glib::clone!(
-            #[weak]
-            resolution,
-            #[weak]
-            scale,
-            #[weak]
-            apply,
-            #[strong]
-            state,
-            move |_| apply.set_sensitive(
-                parameters(&state, resolution.selected(), scale.selected()).is_some()
-            )
-        ));
-    }
-    apply.connect_clicked(glib::clone!(
-        #[weak]
-        resolution,
-        #[weak]
-        scale,
-        #[strong]
-        proxy,
-        #[weak]
-        group,
-        move |button| {
-            let Some(config) = parameters(&state, resolution.selected(), scale.selected()) else {
-                return;
-            };
-            button.set_sensitive(false);
-            let request = proxy.call_future(
-                "ApplyMonitorsConfig",
-                Some(&config),
-                gio::DBusCallFlags::NO_AUTO_START,
-                5000,
-            );
-            let group = group.downgrade();
-            let button = button.downgrade();
-            glib::spawn_future_local(async move {
-                if let Err(e) = request.await
-                    && let (Some(group), Some(button)) = (group.upgrade(), button.upgrade())
-                {
-                    button.set_sensitive(true);
-                    error(&group, "Could not apply display settings", &e.to_string());
-                }
-            });
-        }
-    ));
-    true
-}
-
-fn set_scales(row: &adw::ComboRow, mode: &Mode, current: f64) {
-    let model = gtk::StringList::new(&[]);
-    for scale in &mode.5 {
-        model.append(&format!("{:.0}%", scale * 100.));
-    }
-    let index = mode
-        .5
-        .iter()
-        .position(|v| *v == current)
-        .or_else(|| mode.5.iter().position(|v| *v == mode.4))
-        .unwrap_or_default();
-    row.set_model(Some(&model));
-    row.set_selected(index as u32);
-    row.set_sensitive(mode.5.len() > 1);
-}
-
-fn parameters(state: &State, index: u32, factor: u32) -> Option<glib::Variant> {
-    let (serial, monitors, layout, props) = state;
-    let ([(spec, modes, properties)], [logical]) = (monitors.as_slice(), layout.as_slice()) else {
-        return None;
-    };
-    let mode = modes.get(index as usize)?;
-    let scale = *mode.5.get(factor as usize)?;
-    if active(mode) && scale == logical.2 {
-        return None;
-    }
-    let options = output_options(properties);
-    let globals = global_options(props);
-    let monitor = (&spec.0, &mode.0, options);
-    let display = (
-        logical.0,
-        logical.1,
-        scale,
-        logical.3,
-        logical.4,
-        vec![monitor],
-    );
-    // Method 2 requests timed confirmation. Never persist temporary test modes
-    // ourselves, and always pass the original serial to reject stale layouts.
-    Some((serial, 2u32, vec![display], globals).to_variant())
 }
 
 fn output_options(properties: &Properties) -> Properties {
@@ -292,180 +161,103 @@ fn global_options(props: &Properties) -> Properties {
     globals
 }
 
-#[derive(Clone, Debug)]
-struct Output {
-    monitor: usize,
-    mode: usize,
-    scale: f64,
-}
-
-#[derive(Clone, Debug)]
-struct Layout {
-    outputs: Vec<Output>, // indexed like Mutter's logical displays
-    order: Vec<usize>,
-    primary: usize,
-    arrangement: u32,
-}
-
-type Rect = (i32, i32, i32, i32);
-
-impl Layout {
-    fn new(state: &State) -> Option<Self> {
-        if state.2.len() < 2 {
-            return None;
-        }
-        let mut outputs = Vec::new();
-        for logical in &state.2 {
-            let [spec] = &logical.5[..] else { return None };
-            let monitor = state.1.iter().position(|m| &m.0 == spec)?;
-            let modes = &state.1[monitor].1;
-            let mode = modes.iter().position(active)?;
-            if !modes[mode].5.contains(&logical.2) || logical.2 <= 0. {
-                return None;
-            }
-            outputs.push(Output {
-                monitor,
-                mode,
-                scale: logical.2,
-            });
-        }
-        let mut order: Vec<_> = (0..outputs.len()).collect();
-        order.sort_by_key(|&i| (state.2[i].0, state.2[i].1));
-        let primary = state.2.iter().position(|l| l.4)?;
-        let mut layout = Self {
-            outputs,
-            order,
-            primary,
-            arrangement: 0,
-        };
-        let original = layout.rects(state);
-        for kind in [1, 2] {
-            layout.arrangement = kind;
-            if original == layout.rects(state) {
-                return Some(layout);
-            }
-        }
-        layout.arrangement = 0;
-        Some(layout)
+fn rebuild(
+    content: &gtk::Box,
+    proxy: &gio::DBusProxy,
+    state: Rc<State>,
+    layout: Layout,
+    previous: Option<Layout>,
+) {
+    while let Some(old) = content.first_child() {
+        content.remove(&old);
     }
-
-    fn rects(&self, state: &State) -> Vec<Rect> {
-        let physical = state.3.get("layout-mode").and_then(|v| v.get::<u32>()) == Some(2);
-        let mut rects = vec![(0, 0, 0, 0); self.order.len()];
-        let (mut x, mut y) = (0, 0);
-        for &i in &self.order {
-            let output = &self.outputs[i];
-            let mode = &state.1[output.monitor].1[output.mode];
-            let logical = &state.2[i];
-            let scale = if physical { 1. } else { output.scale };
-            let mut width = (mode.1 as f64 / scale).round() as i32;
-            let mut height = (mode.2 as f64 / scale).round() as i32;
-            if logical.3 % 2 == 1 {
-                std::mem::swap(&mut width, &mut height);
-            }
-            if self.arrangement == 0 {
-                (x, y) = (logical.0, logical.1);
-            }
-            rects[i] = (x, y, width, height);
-            if self.arrangement == 1 {
-                x += width;
-            } else {
-                y += height;
-            }
-        }
-        rects
-    }
-
-    fn config(&self, state: &State) -> Option<glib::Variant> {
-        let rects = self.rects(state);
-        // Current positions may be a staggered arrangement. A new mode or
-        // scale can create gaps or overlaps, so rebuild a contiguous layout.
-        if self.arrangement == 0
-            && self.outputs.iter().enumerate().any(|(i, out)| {
-                !active(&state.1[out.monitor].1[out.mode]) || out.scale != state.2[i].2
-            })
-        {
-            return None;
-        }
-        let mut displays = Vec::new();
-        let mut changed = false;
-        for (i, output) in self.outputs.iter().enumerate() {
-            let logical = &state.2[i];
-            let (spec, modes, props) = &state.1[output.monitor];
-            let mode = &modes[output.mode];
-            let (x, y, _, _) = rects[i];
-            let primary = self.primary == i;
-            if !mode.5.contains(&output.scale)
-                || (state
-                    .3
-                    .get("global-scale-required")
-                    .and_then(|v| v.get::<bool>())
-                    == Some(true)
-                    && output.scale != self.outputs[0].scale)
-            {
-                return None;
-            }
-            changed |= (x, y, output.scale, primary)
-                != (logical.0, logical.1, logical.2, logical.4)
-                || !active(mode);
-            displays.push((
-                x,
-                y,
-                output.scale,
-                logical.3,
-                primary,
-                vec![(&spec.0, &mode.0, output_options(props))],
-            ));
-        }
-        changed.then(|| (state.0, 2u32, displays, global_options(&state.3)).to_variant())
-    }
+    let group = adw::PreferencesGroup::new();
+    content.append(&group);
+    editor(&group, content, proxy, state, layout, previous);
 }
 
 fn editor(
     group: &adw::PreferencesGroup,
     content: &gtk::Box,
     proxy: &gio::DBusProxy,
-    state: State,
+    state: Rc<State>,
     layout: Layout,
+    previous: Option<Layout>,
 ) {
-    group.set_title("Arrange Displays");
-    group.set_description(Some(
-        if state
-            .3
-            .get("global-scale-required")
-            .and_then(|v| v.get::<bool>())
-            == Some(true)
-        {
-            "Use the same scale on every display. Changes revert unless confirmed."
-        } else {
-            "Changes revert unless you confirm them."
-        },
-    ));
+    let multiple = layout.screens.len() > 1;
+    let cloned = layout.screens.iter().any(|s| s.outputs.len() > 1);
+    group.set_title(if multiple {
+        "Arrange Displays"
+    } else if cloned {
+        "Mirrored Displays"
+    } else {
+        "Display"
+    });
+    let reset = gtk::Button::builder()
+        .label("Reset")
+        .sensitive(false)
+        .build();
     let apply = gtk::Button::builder()
         .label("Apply")
         .css_classes(["suggested-action"])
         .sensitive(false)
         .build();
-    group.set_header_suffix(Some(&apply));
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    actions.set_valign(gtk::Align::Center);
+    actions.append(&reset);
+    actions.append(&apply);
+    group.set_header_suffix(Some(&actions));
     let preview = gtk::DrawingArea::builder()
-        .content_height(134)
+        .css_classes(["accent"])
+        .content_height(if multiple { 208 } else { 152 })
         .hexpand(true)
         .build();
-    group.add(&preview);
+    let diagram = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    diagram.add_css_class("card");
+    diagram.append(&preview);
+    group.add(&diagram);
+    let hint = if multiple {
+        "Drag displays to arrange them.\nSpace selects · Arrows move · Shift + arrows fine-tune"
+    } else if cloned {
+        "These displays show the same desktop."
+    } else {
+        "Changes revert unless you confirm them."
+    };
+    let caption = gtk::Label::builder()
+        .label(hint)
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .css_classes(["caption", "dim-label"])
+        .margin_start(12)
+        .margin_end(12)
+        .margin_bottom(12)
+        .build();
+    diagram.append(&caption);
+    preview.update_property(&[gtk::accessible::Property::Description(hint)]);
+    let warning = gtk::Label::builder()
+        .css_classes(["warning", "caption"])
+        .wrap(true)
+        .visible(false)
+        .label("This layout exceeds the display limits or uses an unsupported scale.")
+        .build();
+    group.add(&warning);
+
+    let controls = adw::PreferencesGroup::builder().margin_top(12).build();
+    if multiple || cloned {
+        content.append(&controls);
+        group.set_description(Some("Changes revert unless you confirm them."));
+    }
     let arrangement = adw::ComboRow::builder()
         .title("Arrangement")
         .model(&gtk::StringList::new(&[
-            "Current positions",
-            "Side by side",
+            "Manual",
+            "Side by Side",
             "Stacked",
         ]))
-        .selected(layout.arrangement)
         .build();
-    group.add(&arrangement);
     let names = gtk::StringList::new(&[]);
-    for (i, out) in layout.outputs.iter().enumerate() {
-        let (spec, _, props) = &state.1[out.monitor];
-        names.append(&format!("{} · {} ({})", i + 1, name(spec, props), spec.0));
+    for (i, screen) in layout.screens.iter().enumerate() {
+        names.append(&format!("{} · {}", i + 1, screen.title(&state)));
     }
     let primary = adw::ComboRow::builder()
         .title("Primary Display")
@@ -474,98 +266,188 @@ fn editor(
         .use_markup(false)
         .selected(layout.primary as u32)
         .build();
-    group.add(&primary);
-    let move_buttons: Vec<_> = (0..layout.outputs.len())
-        .map(|_| gtk::Button::with_label("Move First"))
-        .collect();
-    let state = Rc::new(state);
-    let draft = Rc::new(RefCell::new(layout));
-    preview.set_draw_func(glib::clone!(
-        #[strong]
-        state,
-        #[strong]
-        draft,
-        move |area, cr, w, h| {
-            let layout = draft.borrow();
-            let rects = layout.rects(&state);
-            let width = rects.iter().map(|r| r.0 + r.2).max().unwrap_or(1);
-            let height = rects.iter().map(|r| r.1 + r.3).max().unwrap_or(1);
-            let zoom = ((w - 24) as f64 / width as f64).min((h - 24) as f64 / height as f64);
-            cr.translate(
-                (w as f64 - width as f64 * zoom) / 2.,
-                (h as f64 - height as f64 * zoom) / 2.,
-            );
-            let accent = adw::StyleManager::default().accent_color_rgba();
-            for (i, (x, y, sw, sh)) in rects.into_iter().enumerate() {
-                let (x, y, sw, sh) = (
-                    x as f64 * zoom,
-                    y as f64 * zoom,
-                    sw as f64 * zoom,
-                    sh as f64 * zoom,
-                );
-                let fg = area.color();
-                let tint = if i == layout.primary { accent } else { fg };
-                cr.set_source_rgba(
-                    tint.red().into(),
-                    tint.green().into(),
-                    tint.blue().into(),
-                    if i == layout.primary { 0.25 } else { 0.08 },
-                );
-                let radius = 8_f64.min(sw / 4.).min(sh / 4.);
-                cr.new_sub_path();
-                let q = std::f64::consts::FRAC_PI_2;
-                for (cx, cy, start) in [
-                    (x + sw - radius - 3., y + radius + 3., -q),
-                    (x + sw - radius - 3., y + sh - radius - 3., 0.),
-                    (x + radius + 3., y + sh - radius - 3., q),
-                    (x + radius + 3., y + radius + 3., 2. * q),
-                ] {
-                    cr.arc(cx, cy, radius, start, start + q);
-                }
-                cr.close_path();
-                let _ = cr.fill_preserve();
-                cr.set_source_rgba(
-                    tint.red().into(),
-                    tint.green().into(),
-                    tint.blue().into(),
-                    if i == layout.primary { 1. } else { 0.5 },
-                );
-                cr.set_line_width(if i == layout.primary { 2.5 } else { 1. });
-                let _ = cr.stroke();
-                cr.set_source_rgb(fg.red().into(), fg.green().into(), fg.blue().into());
-                cr.set_font_size(20.);
-                cr.move_to(x + sw / 2. - 6., y + sh / 2. + 7.);
-                let _ = cr.show_text(&(i + 1).to_string());
+    if multiple {
+        for kind in [1, 2] {
+            let mut line = layout.clone();
+            line.line(&state, kind == 2, None);
+            if line == layout {
+                arrangement.set_selected(kind);
+                break;
             }
         }
-    ));
-    let buttons: Vec<_> = move_buttons.iter().map(|b| b.downgrade()).collect();
-    let update = Rc::new(glib::clone!(
-        #[weak]
-        preview,
-        #[weak]
-        apply,
-        #[strong]
-        draft,
-        #[strong]
-        state,
-        move || {
-            let layout = draft.borrow();
-            for (i, button) in buttons.iter().enumerate() {
-                if let Some(button) = button.upgrade() {
-                    button.set_sensitive(i != layout.order[0] || layout.arrangement == 0);
-                    button.set_label(match layout.arrangement {
-                        1 => "Move Leftmost",
-                        2 => "Move to Top",
-                        _ => "Move First",
-                    });
+        controls.add(&arrangement);
+        controls.add(&primary);
+    }
+    let draft = Rc::new(RefCell::new(layout.clone()));
+    if cloned || multiple {
+        let mirror = adw::SwitchRow::builder()
+            .title("Mirror Displays")
+            .active(cloned)
+            .build();
+        if cloned && multiple {
+            mirror.set_subtitle("Turn off to separate mirrored displays.");
+        }
+        if !cloned && layout.mirror(&state).is_none() {
+            mirror.set_sensitive(false);
+            mirror.set_subtitle("Mirroring is unavailable for these displays.");
+        }
+        controls.add(&mirror);
+        mirror.connect_active_notify(glib::clone!(
+            #[weak]
+            content,
+            #[strong]
+            proxy,
+            #[strong]
+            state,
+            #[strong]
+            draft,
+            move |row| {
+                let current = draft.borrow().clone();
+                let next = if row.is_active() {
+                    current.mirror(&state)
+                } else {
+                    Some(previous.clone().unwrap_or_else(|| current.extend(&state)))
+                };
+                if let Some(next) = next {
+                    rebuild(
+                        &content,
+                        &proxy,
+                        state.clone(),
+                        next,
+                        row.is_active().then_some(current),
+                    );
                 }
             }
-            preview.queue_draw();
-            apply.set_sensitive(draft.borrow().config(&state).is_some());
+        ));
+    }
+    let mut buttons = Vec::new();
+    let mut scales = Vec::new();
+    let mut resolutions = Vec::new();
+    for (i, screen) in layout.screens.iter().enumerate() {
+        let section = adw::PreferencesGroup::builder()
+            .title(glib::markup_escape_text(&names.string(i as u32).unwrap()))
+            .margin_top(20)
+            .build();
+        content.append(&section);
+        if multiple {
+            let first = gtk::Button::new();
+            section.set_header_suffix(Some(&first));
+            buttons.push(first);
         }
-    ));
+        let choices = screen.choices(&state);
+        let labels = gtk::StringList::new(&[]);
+        for outputs in &choices {
+            let mode = outputs[0].mode(&state);
+            let mut description = label(mode);
+            if outputs[1..].iter().any(|o| o.mode(&state).3 != mode.3) {
+                for output in &outputs[1..] {
+                    description.push_str(&format!(" / {:.2} Hz", output.mode(&state).3));
+                }
+            }
+            labels.append(&description);
+        }
+        let resolution = adw::ComboRow::builder()
+            .title("Resolution and Refresh Rate")
+            .use_subtitle(true)
+            .model(&labels)
+            .sensitive(choices.len() > 1)
+            .selected(choices.iter().position(|o| *o == screen.outputs).unwrap() as u32)
+            .build();
+        section.add(&resolution);
+        resolutions.push((resolution, choices));
+        let scale = adw::ComboRow::builder().title("Display Scale").build();
+        section.add(&scale);
+        scales.push(scale);
+    }
+    if multiple && global_scale(&state) {
+        group.set_description(Some(
+            "Scale applies to all displays. Changes revert unless confirmed.",
+        ));
+    }
+    let updating = Rc::new(Cell::new(false));
+    let update = {
+        let buttons: Vec<_> = buttons.iter().map(|b| b.downgrade()).collect();
+        let scales: Vec<_> = scales.iter().map(|b| b.downgrade()).collect();
+        let scale_models = RefCell::new(vec![Vec::new(); scales.len()]);
+        let arrangement = arrangement.downgrade();
+        let original = Layout::new(&state).unwrap();
+        Rc::new(glib::clone!(
+            #[weak]
+            preview,
+            #[weak]
+            reset,
+            #[weak]
+            apply,
+            #[weak]
+            warning,
+            #[strong]
+            updating,
+            #[strong]
+            draft,
+            #[strong]
+            state,
+            move || {
+                let layout = draft.borrow();
+                let changed = *layout != original;
+                let valid = layout.config(&state).is_some();
+                apply.set_sensitive(valid);
+                reset.set_sensitive(changed);
+                warning.set_visible(changed && !valid);
+                preview.queue_draw();
+                let kind = arrangement
+                    .upgrade()
+                    .map(|row| row.selected())
+                    .unwrap_or_default();
+                let first = layout.order()[0];
+                for (i, button) in buttons.iter().enumerate() {
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(i != first || kind == 0);
+                        button.set_label(match kind {
+                            1 => "Move Leftmost",
+                            2 => "Move to Top",
+                            _ => "Move First",
+                        });
+                    }
+                }
+                updating.set(true);
+                for (i, (screen, row)) in layout.screens.iter().zip(&scales).enumerate() {
+                    if let Some(row) = row.upgrade() {
+                        let values = screen.scales(&state);
+                        // Replacing a model emits another selection notification, even
+                        // if the scale is unchanged. Only rebuild for new mode choices.
+                        if scale_models.borrow()[i] != values {
+                            let model = gtk::StringList::new(&[]);
+                            for scale in &values {
+                                model.append(&format!("{:.0}%", scale * 100.));
+                            }
+                            row.set_model(Some(&model));
+                            scale_models.borrow_mut()[i].clone_from(&values);
+                        }
+                        row.set_selected(
+                            values
+                                .iter()
+                                .position(|v| *v == screen.scale)
+                                .map_or(gtk::INVALID_LIST_POSITION, |i| i as u32),
+                        );
+                        row.set_sensitive(values.len() > 1);
+                    }
+                }
+                updating.set(false);
+            }
+        ))
+    };
     update();
+    let moved = Rc::new(glib::clone!(
+        #[weak]
+        arrangement,
+        #[strong]
+        update,
+        move || {
+            arrangement.set_selected(0);
+            update();
+        }
+    ));
+    canvas::install(&preview, state.clone(), draft.clone(), moved);
     primary.connect_selected_notify(glib::clone!(
         #[strong]
         draft,
@@ -580,101 +462,120 @@ fn editor(
         #[strong]
         draft,
         #[strong]
+        state,
+        #[strong]
         update,
         move |row| {
-            draft.borrow_mut().arrangement = row.selected();
+            if row.selected() > 0 {
+                draft.borrow_mut().line(&state, row.selected() == 2, None);
+            }
             update();
         }
     ));
-    for (i, out) in draft.borrow().outputs.iter().enumerate() {
-        let (_, modes, _) = &state.1[out.monitor];
-        let section = adw::PreferencesGroup::builder()
-            .title(glib::markup_escape_text(&names.string(i as u32).unwrap()))
-            .margin_top(18)
-            .build();
-        content.append(&section);
-        let first = &move_buttons[i];
-        section.set_header_suffix(Some(first));
+    for (i, first) in buttons.iter().enumerate() {
         first.connect_clicked(glib::clone!(
-            #[strong]
-            draft,
             #[weak]
             arrangement,
             #[strong]
+            draft,
+            #[strong]
             update,
+            #[strong]
+            state,
             move |_| {
-                let mut layout = draft.borrow_mut();
-                layout.order.retain(|v| *v != i);
-                layout.order.insert(0, i);
-                drop(layout);
+                draft
+                    .borrow_mut()
+                    .line(&state, arrangement.selected() == 2, Some(i));
                 if arrangement.selected() == 0 {
                     arrangement.set_selected(1);
                 }
                 update();
             }
         ));
-        let labels = gtk::StringList::new(&[]);
-        for mode in modes {
-            labels.append(&label(mode));
+    }
+    let resize = Rc::new(glib::clone!(
+        #[strong]
+        draft,
+        #[strong]
+        state,
+        #[strong]
+        update,
+        #[weak_allow_none]
+        arrangement,
+        move |i: usize, scale: f64| {
+            let mut layout = draft.borrow_mut();
+            layout.resize(&state, i, scale);
+            if let Some(row) = &arrangement
+                && row.selected() > 0
+            {
+                layout.line(&state, row.selected() == 2, None);
+            }
+            drop(layout);
+            update();
         }
-        let resolution = adw::ComboRow::builder()
-            .title("Resolution and Refresh Rate")
-            .use_subtitle(true)
-            .model(&labels)
-            .selected(out.mode as u32)
-            .build();
-        section.add(&resolution);
-        let scale = adw::ComboRow::builder().title("Display Scale").build();
-        set_scales(&scale, &modes[out.mode], out.scale);
-        section.add(&scale);
-        let monitor = out.monitor;
+    ));
+    for (i, (resolution, choices)) in resolutions.into_iter().enumerate() {
         resolution.connect_selected_notify(glib::clone!(
             #[strong]
             draft,
             #[strong]
             state,
-            #[weak]
-            scale,
             #[strong]
-            update,
-            #[weak]
-            arrangement,
+            resize,
             move |row| {
-                let mode = row.selected() as usize;
-                draft.borrow_mut().outputs[i].mode = mode;
-                let current = draft.borrow().outputs[i].scale;
-                let selected = &state.1[monitor].1[mode];
-                set_scales(&scale, selected, current);
-                if let Some(value) = selected.5.get(scale.selected() as usize) {
-                    draft.borrow_mut().outputs[i].scale = *value;
-                }
-                if arrangement.selected() == 0 {
-                    arrangement.set_selected(1);
-                }
-                update();
+                let Some(outputs) = choices.get(row.selected() as usize) else {
+                    return;
+                };
+                let mut layout = draft.borrow_mut();
+                let screen = &mut layout.screens[i];
+                screen.outputs.clone_from(outputs);
+                let scales = screen.scales(&state);
+                let preferred = outputs[0].mode(&state).4;
+                let scale = [screen.scale, preferred]
+                    .into_iter()
+                    .find(|s| scales.contains(s))
+                    .unwrap_or(scales[0]);
+                drop(layout);
+                resize(i, scale);
             }
         ));
-        scale.connect_selected_notify(glib::clone!(
+        scales[i].connect_selected_notify(glib::clone!(
             #[strong]
             draft,
             #[strong]
             state,
             #[strong]
-            update,
-            #[weak]
-            arrangement,
+            resize,
+            #[strong]
+            updating,
             move |row| {
-                let mode = draft.borrow().outputs[i].mode;
-                if let Some(value) = state.1[monitor].1[mode].5.get(row.selected() as usize) {
-                    draft.borrow_mut().outputs[i].scale = *value;
-                    if arrangement.selected() == 0 {
-                        arrangement.set_selected(1);
-                    }
-                    update();
+                if updating.get() {
+                    return;
+                }
+                let values = draft.borrow().screens[i].scales(&state);
+                if let Some(value) = values.get(row.selected() as usize)
+                    && *value != draft.borrow().screens[i].scale
+                {
+                    resize(i, *value);
                 }
             }
         ));
     }
+    reset.connect_clicked(glib::clone!(
+        #[weak]
+        content,
+        #[strong]
+        proxy,
+        #[strong]
+        state,
+        move |_| rebuild(
+            &content,
+            &proxy,
+            state.clone(),
+            Layout::new(&state).unwrap(),
+            None
+        )
+    ));
     apply.connect_clicked(glib::clone!(
         #[strong]
         proxy,
@@ -702,106 +603,4 @@ fn editor(
             });
         }
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn config_uses_current_serial_supported_scale_and_timed_confirmation() {
-        let spec = ("DP-1".into(), "Test".into(), "".into(), "".into());
-        let mode = (
-            "native".into(),
-            2560,
-            1440,
-            120.,
-            1.,
-            vec![1., 1.25],
-            Properties::from([("is-current".into(), true.to_variant())]),
-        );
-        let monitor: Monitor = (
-            spec.clone(),
-            vec![mode],
-            Properties::from([("color-mode".into(), 2u32.to_variant())]),
-        );
-        let logical: Logical = (0, 0, 1., 3, true, vec![spec], Properties::new());
-        let mut state: State = (37, vec![monitor], vec![logical], Properties::new());
-        assert_eq!(
-            state.to_variant().type_().as_str(),
-            "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv})"
-        );
-        assert!(parameters(&state, 0, 0).is_none());
-        assert!(parameters(&state, 0, 2).is_none());
-        assert!(parameters(&state, 1, 0).is_none());
-        let args = parameters(&state, 0, 1).unwrap();
-        assert_eq!(args.type_().as_str(), "(uua(iiduba(ssa{sv}))a{sv})");
-        assert_eq!(args.child_get::<u32>(0), 37);
-        assert_eq!(args.child_get::<u32>(1), 2);
-        let display = args.child_value(2).child_value(0);
-        assert_eq!(display.child_get::<f64>(2), 1.25);
-        assert_eq!(display.child_get::<u32>(3), 3);
-        let options = display
-            .child_value(5)
-            .child_value(0)
-            .child_get::<Properties>(2);
-        assert_eq!(options["color-mode"], 2u32.to_variant());
-        state.1.push(state.1[0].clone());
-        assert!(parameters(&state, 0, 1).is_none());
-    }
-
-    #[test]
-    fn layout_matches_connectors_and_handles_rotation_and_global_scaling() {
-        let mut state: State = (112, vec![], vec![], Properties::new());
-        for i in 0..2 {
-            let spec = (format!("DP-{i}"), "Test".into(), "".into(), "".into());
-            let mode = (
-                "native".into(),
-                1920,
-                1080,
-                60.,
-                1.,
-                vec![1., 2.],
-                Properties::from([("is-current".into(), true.to_variant())]),
-            );
-            state
-                .1
-                .insert(0, (spec.clone(), vec![mode], Properties::new()));
-            state.2.push((
-                1080 * i,
-                0,
-                1.,
-                if i == 0 { 1 } else { 0 },
-                i == 0,
-                vec![spec],
-                Properties::new(),
-            ));
-        }
-        let mut layout = Layout::new(&state).unwrap();
-        assert_eq!(layout.arrangement, 1);
-        assert!(layout.config(&state).is_none());
-        layout.outputs[0].scale = 2.;
-        layout.primary = 1;
-        let config = layout.config(&state).unwrap();
-        assert_eq!(config.type_().as_str(), "(uua(iiduba(ssa{sv}))a{sv})");
-        assert_eq!(config.child_get::<u32>(0), 112);
-        assert_eq!(config.child_get::<u32>(1), 2);
-        let displays = config.child_value(2);
-        let first = displays.child_value(0);
-        assert_eq!(
-            first.child_value(5).child_value(0).child_get::<String>(0),
-            "DP-0"
-        );
-        assert!(!first.child_get::<bool>(4));
-        assert!(displays.child_value(1).child_get::<bool>(4));
-        assert_eq!(displays.child_value(1).child_get::<i32>(0), 540);
-        state.3.insert("layout-mode".into(), 2u32.to_variant());
-        assert_eq!(layout.rects(&state)[1].0, 1080);
-        state
-            .3
-            .insert("global-scale-required".into(), true.to_variant());
-        assert!(layout.config(&state).is_none());
-        let mirrored = state.2[1].5[0].clone();
-        state.2[0].5.push(mirrored);
-        assert!(Layout::new(&state).is_none());
-    }
 }

@@ -8,6 +8,7 @@ default-run = "a5os-monitor"
 gtk.workspace = true
 adw.workspace = true
 a5os-ui.workspace = true
+a5os-appearance.workspace = true
 libc = "0.2"
 libloading = "0.8"
 crossterm = { version = "0.29", default-features = false, features = ["events", "bracketed-paste"] }

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 gtk.workspace = true
-adw.workspace = true
+adw = { workspace = true, features = ["v1_8"] }
 a5os-ui.workspace = true
+a5os-appearance.workspace = true
 libloading = "0.8"

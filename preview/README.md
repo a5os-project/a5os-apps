@@ -11,7 +11,7 @@ opens in its own window, up to six windows at a time.
 | --- | --- |
 | Open a file | Ctrl+O |
 | Zoom | Scroll over a detail to zoom there, or press + or − |
-| Pan | Drag a zoomed image |
+| Pan | Drag a zoomed image or use Ctrl+Arrow |
 | Fit within the window | Ctrl+0 |
 | Actual pixel size | Ctrl+1 or click the percentage |
 | Rotate clockwise | Ctrl+R |
@@ -26,7 +26,12 @@ opens in its own window, up to six windows at a time.
 | Close the window | Ctrl+W |
 
 PDF page turns keep the zoom level and start at the top of the new page.
-In narrow windows, use the menu for Open File, Rotate and Fit to Window.
+In narrow windows, use the menu (F10) for Open File, Rotate and Fit to Window.
+
+To copy, crop or mark without a mouse, activate the tool and press an arrow
+key. The selection starts in the visible area. Arrows move it by one pixel,
+Shift+Arrow resizes it and holding Ctrl increases the step to ten pixels.
+Press Enter to apply or Escape to cancel.
 
 Choose **Copy Area** in the header to paste part of a picture or PDF page
 into another application. The selection uses the displayed document’s pixels

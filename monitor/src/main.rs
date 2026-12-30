@@ -42,7 +42,7 @@ fn main() -> glib::ExitCode {
     app.set_accels_for_action("win.startup", &["<Ctrl>4"]);
     app.set_accels_for_action("win.services", &["<Ctrl>7"]);
     app.connect_startup(|_| {
-        a5os_ui::init();
+        a5os_appearance::init();
         let style = gtk::CssProvider::new();
         style.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(
@@ -110,28 +110,10 @@ fn show(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("Performance", "");
     header.set_title_widget(Some(&title));
-    let toggle = a5os_ui::button("sidebar-show-symbolic", "Show Sidebar");
-    toggle.set_visible(false);
-    toggle.connect_clicked(glib::clone!(
-        #[weak]
-        split,
-        move |_| split.set_show_sidebar(!split.shows_sidebar())
-    ));
+    let toggle = a5os_appearance::sidebar_button(&window, &split, &list, "Show Sidebar (F9)");
     header.pack_start(&toggle);
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 880sp").unwrap());
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
-    narrow.add_setter(&toggle, "visible", Some(&true.to_value()));
-    split.connect_collapsed_notify(glib::clone!(
-        #[weak]
-        list,
-        move |split| {
-            if !split.is_collapsed()
-                && let Some(row) = list.selected_row()
-            {
-                row.grab_focus();
-            }
-        }
-    ));
     let pause = gtk::ToggleButton::builder()
         .icon_name("media-playback-pause-symbolic")
         .tooltip_text("Pause Updates (Ctrl+P)")
@@ -145,10 +127,7 @@ fn show(app: &adw::Application) {
     let companion = companion::Companion::new(&window, &header);
     companion.bind_pause(&pause);
     toolbar.add_top_bar(&header);
-    let pages = gtk::Stack::builder()
-        .hhomogeneous(false)
-        .vhomogeneous(false)
-        .build();
+    let pages = a5os_appearance::motion::crossfade();
     toolbar.set_content(Some(&pages));
     split.set_content(Some(&toolbar));
     window.set_content(Some(&split));
@@ -198,7 +177,7 @@ fn show(app: &adw::Application) {
     processes.add_css_class("tools");
     let history = add_page("App History", "document-open-recent-symbolic");
     let startup = add_page("Startup Apps", "media-playback-start-symbolic");
-    let users = add_page("Users", "system-users-symbolic");
+    let users = add_page("Process Owners", "system-users-symbolic");
     let details = add_page("Details", "view-list-bullet-symbolic");
     let services = add_page("Services", "preferences-system-symbolic");
     let management = Rc::new([
@@ -333,29 +312,39 @@ fn show(app: &adw::Application) {
             list,
             #[weak]
             split,
+            #[weak]
+            pages,
+            #[strong]
+            graphs,
             #[strong]
             table,
             #[strong]
             management,
+            #[strong]
+            selection,
             move |_, _| {
+                // Both pages can be mapped during a crossfade. Route input to the
+                // selected page even when Ctrl+F immediately follows navigation.
                 if name == "find"
                     && let Some(page) = management
                         .iter()
                         .filter_map(|(.., page)| page.get())
-                        .find(|page| page.view.is_mapped())
+                        .find(|page| pages.visible_child().as_ref() == Some(page.view.upcast_ref()))
                 {
                     page.search.grab_focus();
                     page.search.select_region(0, -1);
                     return;
                 }
-                if name != "find" || !table.get().is_some_and(|t| t.view.is_mapped()) {
+                if name != "find" || selection.get().is_none() {
                     list.select_row(Some(&row));
                 }
                 if split.is_collapsed() {
                     split.set_show_sidebar(false);
                 }
-                if let Some(table) = table.get()
-                    && table.view.is_mapped()
+                if name == "performance" {
+                    graphs[0].focus_chart();
+                } else if let Some(table) = table.get()
+                    && selection.get().is_some()
                 {
                     if name == "find" {
                         table.search.grab_focus();

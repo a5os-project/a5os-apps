@@ -42,6 +42,7 @@ pub(super) fn show(parent: &adw::ApplicationWindow, state: &Rc<State>) {
         .title("Mini Monitor")
         .resizable(false)
         .build();
+    a5os_ui::style_window(&window);
     // Match the main plots when the appearance changes.
     parent
         .bind_property("css-classes", &window, "css-classes")
