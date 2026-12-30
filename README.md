@@ -1,4 +1,16 @@
-# A5OS applications
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/a5os-project/.github/main/profile/assets/banners/a5os-apps.webp" width="100%" alt="A5OS apps">
+</h1>
+
+<p align="center">
+  <a href="settings/README.md">Settings</a> ·
+  <a href="preview/README.md">Preview</a> ·
+  <a href="editor/README.md">Editor</a> ·
+  <a href="player/README.md">Player</a> ·
+  <a href="calculator/README.md">Calculator</a> ·
+  <a href="disks/README.md">Disks</a> ·
+  <a href="monitor/README.md">System Monitor</a>
+</p>
 
 The [Cargo workspace](Cargo.toml) contains seven desktop applications, a5top
 and the action and client libraries shared with Lumen and the desktop.
@@ -41,3 +53,7 @@ in `apps/` alongside the session, schema and service fixtures. Run
 Use the [packaged launch benchmark](https://github.com/a5os-project/a5os/blob/main/docs/performance.md) to compare all
 seven apps. It records window mapping and header drawing separately. Run it
 on each candidate under comparable load.
+
+---
+
+Part of [A5OS](https://github.com/a5os-project/a5os), a keyboard-first GNOME desktop on Debian 14. [Report a bug](https://github.com/a5os-project/a5os/issues/new/choose) or read [how to contribute](https://github.com/a5os-project/.github/blob/main/CONTRIBUTING.md).
