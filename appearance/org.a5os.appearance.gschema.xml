@@ -1,0 +1,9 @@
+<schemalist>
+  <schema id="org.a5os.appearance" path="/org/a5os/appearance/">
+    <key name="custom-accent" type="(ss)">
+      <default>('', '')</default>
+      <summary>Desktop fallback and last custom accent</summary>
+      <description>The first value is the matching GNOME accent name, or empty for a preset. The second is the last chosen RGB hex color.</description>
+    </key>
+  </schema>
+</schemalist>
