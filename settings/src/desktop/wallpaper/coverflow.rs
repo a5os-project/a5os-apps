@@ -82,7 +82,13 @@ impl Card {
         x * x + y * y <= r * r
     }
 
-    fn draw(&self, s: &gtk::Snapshot, image: Option<&gdk::Texture>, accent: gdk::RGBA) {
+    fn draw(
+        &self,
+        s: &gtk::Snapshot,
+        image: Option<&gdk::Texture>,
+        moving: Option<&gdk::Paintable>,
+        accent: gdk::RGBA,
+    ) {
         let (w, h) = (self.width, self.height);
         let bounds = Rect::new(-w / 2., -h / 2., w, h);
         let edge = (h * 0.014).clamp(2.5, 5.);
@@ -107,14 +113,23 @@ impl Card {
             s.save();
             s.transform(Some(&gsk::Transform::new().skew(TILT, 0.)));
             let span = w + h * TILT.to_radians().tan();
-            let ratio = image.width() as f32 / image.height() as f32;
+            // A moving card has the shape of the display. Crop it like a picture.
+            let ratio = moving
+                .map(|moving| moving.intrinsic_aspect_ratio() as f32)
+                .filter(|ratio| *ratio > 0.)
+                .unwrap_or(image.width() as f32 / image.height() as f32);
             let iw = span.max(h * ratio);
             let ih = iw / ratio;
-            s.append_scaled_texture(
-                image,
-                gsk::ScalingFilter::Linear,
-                &Rect::new(-iw / 2., -ih / 2., iw, ih),
-            );
+            if let Some(moving) = moving {
+                s.translate(&Point::new(-iw / 2., -ih / 2.));
+                moving.snapshot(s, iw.into(), ih.into());
+            } else {
+                s.append_scaled_texture(
+                    image,
+                    gsk::ScalingFilter::Linear,
+                    &Rect::new(-iw / 2., -ih / 2., iw, ih),
+                );
+            }
             s.restore();
         }
         let shade = (0.29 * self.distance).min(0.62);
@@ -210,7 +225,14 @@ impl Carousel {
                 continue;
             }
             if items[i].loaded.get() {
-                card.draw(s, items[i].texture.borrow().as_ref(), self.color());
+                // The card in the center moves together with the backdrop.
+                let moving = picker.moving(i);
+                card.draw(
+                    s,
+                    items[i].texture.borrow().as_ref(),
+                    moving.as_ref(),
+                    self.color(),
+                );
             }
         }
     }

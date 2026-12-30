@@ -20,7 +20,7 @@ Each application has its own process, icon and launcher. They use the
 | Application | Command | Try it |
 | --- | --- | --- |
 | [Settings](settings/README.md) | `a5os-settings background` | Choose light or dark mode and set the accent color. |
-| [Wallpaper](settings/README.md) | `a5os-settings wallpaper` | Browse the six pictures with the arrow keys. Press Enter to keep one or Esc to cancel. |
+| [Wallpaper](settings/README.md) | `a5os-settings wallpaper` | Browse the pictures and live backgrounds with the arrow keys. Press Enter to keep one or Esc to cancel. |
 | [Editor](editor/README.md) | `a5os-editor notes.json` | Format JSON with **Ctrl+Shift+J**. A single undo restores the input. |
 | [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region. Use **Ctrl+T** to recognize text locally. |
 | [Player](player/README.md) | `a5os-player movie.mp4` | Press **P** to watch in a compact window. Press **Esc** to restore the controls. |

@@ -17,6 +17,10 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 cp "$root/packages/a5os-desktop/usr/share/glib-2.0/schemas/"org.a5os.*.gschema.xml "$GSETTINGS_SCHEMA_DIR/"
 cp "$root/packages/a5os-desktop/usr/share/gnome-shell/extensions/panel@a5os/schemas/"*.xml "$GSETTINGS_SCHEMA_DIR/"
 glib-compile-schemas --strict "$GSETTINGS_SCHEMA_DIR"
+# The live wallpaper draws the shader files of the desktop package.
+mkdir -p "$private/share/a5os"
+ln -s "$root/packages/a5os-desktop/usr/share/a5os/live" "$private/share/a5os/live"
+export XDG_DATA_DIRS="$private/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export GSETTINGS_BACKEND=memory XDG_CURRENT_DESKTOP=A5OS:GNOME
 export GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER
