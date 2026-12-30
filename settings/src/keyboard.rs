@@ -234,10 +234,7 @@ impl Page {
         }
         let list = self.current();
         let old = self.rows.take();
-        let inside = |row: &adw::ActionRow| {
-            row.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) || row.has_focus()
-        };
-        let focus = self.focus.take().or_else(|| old.iter().position(inside));
+        let focus = self.focus.take().or_else(|| old.iter().position(focused));
         for row in &old {
             self.group.remove(row);
         }
@@ -249,12 +246,19 @@ impl Page {
             self.group.add(row);
         }
         if let Some(row) = focus.and_then(|index| rows.get(index.min(rows.len() - 1))) {
-            // A closing menu or dialog still returns the focus to its opener.
+            // At once, or the next key of a quick series finds no row.
+            row.grab_focus();
+            // A closing menu or dialog still returns the focus to its opener. Take
+            // it back then, but not from a row that the person moved to meanwhile.
             glib::idle_add_local_once(glib::clone!(
+                #[weak(rename_to = page)]
+                self,
                 #[weak]
                 row,
                 move || {
-                    row.grab_focus();
+                    if !page.rows.borrow().iter().any(focused) {
+                        row.grab_focus();
+                    }
                 }
             ));
         }
@@ -281,6 +285,10 @@ impl Page {
         }
         self.notice.set_visible(missing);
     }
+}
+
+fn focused(row: &adw::ActionRow) -> bool {
+    row.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) || row.has_focus()
 }
 
 async fn system_layouts() -> crate::services::Result<Vec<Source>> {

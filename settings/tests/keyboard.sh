@@ -34,6 +34,8 @@ cat > "$HOME/ibus/unikey.xml" <<'XML'
 <component><engines><engine><name>Unikey</name><language>vi</language>
 <longname>Unikey</longname><rank>99</rank></engine></engines></component>
 XML
+# A slow computer would turn one press into a held key.
+xset r off
 export IBUS_COMPONENT_PATH="$HOME/ibus" ADW_DISABLE_PORTAL=1 PATH="$HOME/bin:/usr/bin:/bin"
 /usr/bin/python3 -I "$here/localed.py" dk '' > "$HOME/localed" &
 localed=$!
