@@ -1,0 +1,15 @@
+[package]
+name = "a5os-software"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gtk.workspace = true
+adw.workspace = true
+a5os-ui.workspace = true
+a5os-appearance.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quick-xml = "0.41"
+png = "0.18"
+gio-unix = "0.22"

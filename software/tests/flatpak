@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -I
+"""Isolated Flatpak 1.18 command fixture. Never forwards to the host."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+home = Path.home()
+assert os.environ["FLATPAK_USER_DIR"] == str(home / "user")
+args = sys.argv[1:]
+command, scope = args[:2]
+assert scope in ("--user", "--system")
+personal = scope == "--user"
+with (home / "calls").open("a") as log:
+    print(*args, file=log)
+
+def app(app_id, name, summary, version="1.0"):
+    return dict(application_id=app_id, name=name, description=summary,
+                version=version, branch="stable", origin="flathub", arch=os.uname().machine,
+                commit="aaaa" if version == "1.0" else "bbbb",
+                installed_size="24 MB", download_size="12 MB")
+
+paint = app("org.kde.krita", "Krita", "Sketch & paint")
+browser = app("org.mozilla.firefox", "Firefox", "Browse the web", "2.0")
+media = app("org.videolan.VLC", "VLC", "Play video and audio")
+sample = app("org.example.Sample", "Pictures & Photos", "Organize images")
+installed = home / "installed"
+updated = home / "updated"
+batch = (home / "batch").exists()
+second = home / "second"
+new_media = app("org.videolan.VLC", "VLC", "Play video and audio", "2.0")
+
+if command == "remotes" and not personal and (home / "labs-remote").exists():
+    print(json.dumps([dict(name="a5os-labs", url="https://example.invalid/repo", options="system")]))
+elif command == "remote-ls" and args[-1] == "a5os-labs":
+    assert not personal
+    print(json.dumps([dict(app("dev.zed.Zed", "Zed", "Code editor"), origin="a5os-labs")]))
+elif command == "list":
+    rows = ([paint] if installed.exists() else []) if personal else [
+        browser if updated.exists() else app("org.mozilla.firefox", "Firefox", "Browse the web")]
+    if batch and not personal:
+        rows.append(new_media if second.exists() else media)
+    for item in rows:
+        item["active_commit"] = item.pop("commit")
+    print(json.dumps(rows))
+elif command == "remotes":
+    print(json.dumps([dict(name="flathub", url="https://dl.flathub.org/repo/", options="")]
+                     if personal and not (home / "missing").exists() else []))
+elif command == "remote-add":
+    assert personal and args[2:4] == ["--from", "flathub"]
+    assert args[-1] in ("/usr/share/a5os/flathub.flatpakrepo",
+                        "https://dl.flathub.org/repo/flathub.flatpakrepo")
+    (home / "missing").unlink()
+elif command == "remote-ls":
+    if "--updates" in args:
+        if (home / "check-failed").exists():
+            sys.exit("error: Update check unavailable")
+        rows = [] if personal or updated.exists() else [browser]
+        if batch and not personal and not second.exists():
+            rows.append(new_media)
+        print(json.dumps(rows))
+    elif (home / "offline").exists():
+        sys.exit("error: Offline")
+    else:
+        assert personal and args[-1] == "flathub"
+        rows = [browser, paint, media, sample]
+        if (home / "labs-remote").exists():
+            rows.append(app("dev.zed.Zed", "Zed", "Code editor"))
+        print(json.dumps(rows))
+elif command == "update" and "--appstream" in args:
+    assert args[-1] == "flathub"
+elif command in ("info", "remote-info"):
+    print("[Context]\nshared=network;ipc;\nfilesystems=xdg-pictures:ro;")
+elif command == "run":
+    assert args[-1] == "org.kde.krita" and personal and installed.exists()
+    (home / "opened").touch()
+else:
+    expected = "org.kde.krita" if personal else "org.mozilla.firefox"
+    if batch and not personal and updated.exists():
+        expected = "org.videolan.VLC"
+    assert args[2:5] == ["--app", "--noninteractive", "-y"], args
+    assert args[-1] == f"app/{expected}/{os.uname().machine}/stable"
+    assert "--delete-data" not in args
+    if (home / "deny").exists():
+        sys.exit("error: Permission denied")
+    if (home / "slow").exists():
+        time.sleep(20)
+    if command == "install":
+        assert personal and args[5] == "flathub" and not installed.exists()
+        installed.touch()
+    elif command == "uninstall":
+        assert personal
+        installed.unlink()
+    elif command == "update":
+        assert not personal
+        (second if expected == "org.videolan.VLC" else updated).touch()
+    else:
+        sys.exit(f"Unexpected command {args}")
