@@ -4,6 +4,7 @@ use gtk::{gio, glib};
 mod bindings;
 mod shell;
 mod shortcuts;
+mod tiling;
 pub(crate) mod wallpaper;
 pub use shortcuts::shortcuts;
 
@@ -246,11 +247,12 @@ pub fn workspaces(page: &adw::PreferencesPage) {
         "Dynamic Workspaces",
         "Add a new workspace when the last one is in use",
     );
-    if let Some(wm) = settings(
+    let wm = settings(
         &layout,
         "org.gnome.desktop.wm.preferences",
         &["num-workspaces"],
-    ) {
+    );
+    if let Some(wm) = &wm {
         let count = adw::SpinRow::with_range(1., 36., 1.);
         count.set_title("Number of Workspaces");
         wm.bind("num-workspaces", &count, "value").build();
@@ -268,27 +270,7 @@ pub fn workspaces(page: &adw::PreferencesPage) {
         "Primary Display Only",
         "Keep other displays unchanged when switching workspaces",
     );
-    if let Some(schema) = gio::SettingsSchemaSource::default()
-        .and_then(|source| source.lookup("org.a5os.tiling", true))
-    {
-        let tiling = gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None);
-        let tiles = group(page, "Window Tiling");
-        let enabled = switch(
-            &tiles,
-            &tiling,
-            "gaps-enabled",
-            "Window Gaps",
-            "Leave space between tiled windows",
-        );
-        let gap = adw::SpinRow::with_range(0., 48., 1.);
-        gap.set_title("Gap Size in Pixels");
-        tiling.bind("gap-size", &gap, "value").build();
-        enabled
-            .bind_property("active", &gap, "sensitive")
-            .sync_create()
-            .build();
-        tiles.add(&gap);
-    }
+    tiling::controls(page, &prefs, wm.as_ref());
     let options = group(page, "Window Management");
     if let Some(window) = settings(&options, "org.gnome.mutter", &["center-new-windows"]) {
         switch(
@@ -467,6 +449,7 @@ pub(crate) mod tests {
         })
         .unwrap();
         group.set_expanded(true);
+        tiling::tests::check_controls(&page, &tiles, &group);
         let width = find(&group, &|row: &adw::ActionRow| {
             row.title() == "Decrease Width"
         })

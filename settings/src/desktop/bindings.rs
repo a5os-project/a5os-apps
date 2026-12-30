@@ -16,6 +16,11 @@ pub(super) fn parse(accel: &str) -> Option<(gdk::Key, gdk::ModifierType)> {
     })
 }
 
+// The tiling schema also has an array of application IDs for floating exceptions.
+pub(super) fn is_binding(id: &str, name: &str) -> bool {
+    id != "org.a5os.tiling" || name.starts_with("a5os-")
+}
+
 fn conflict(prefs: &gio::Settings, key: &str, accel: &str) -> Option<String> {
     let candidate = parse(accel)?;
     let source = gio::SettingsSchemaSource::default()?;
@@ -38,7 +43,7 @@ fn conflict(prefs: &gio::Settings, key: &str, accel: &str) -> Option<String> {
         };
         let other = gio::Settings::new(id);
         for name in schema.list_keys() {
-            if prefs.schema_id().as_deref() == Some(id) && name == key {
+            if !is_binding(id, &name) || (prefs.schema_id().as_deref() == Some(id) && name == key) {
                 continue;
             }
             if other

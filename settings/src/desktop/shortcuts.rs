@@ -202,7 +202,9 @@ fn shortcut_groups(page: &adw::PreferencesPage) -> ShortcutGroup {
         let prefs = gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None);
         let mut rows = Vec::new();
         for key in schema.list_keys() {
-            if prefs.value(&key).type_() != glib::VariantTy::STRING_ARRAY {
+            if !bindings::is_binding(id, &key)
+                || prefs.value(&key).type_() != glib::VariantTy::STRING_ARRAY
+            {
                 continue;
             }
             let title = schema
