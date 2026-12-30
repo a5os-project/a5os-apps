@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""Soar 0.15 JSON protocol. Uses a marker in the private HOME."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+home = Path.home()
+assert os.environ["FLATPAK_USER_DIR"] == str(home / "user")
+args = sys.argv[1:]
+with (home / "soar-calls").open("a") as log:
+    print(*args, file=log)
+state = home / "soar-installed"
+repo = "soarpkgs"
+pkg = dict(name="yazi", repo=repo, version="26.9.1", family=None)
+
+def emit(*items):
+    print(json.dumps(dict(items=items, total=len(items))))
+
+if args == ["--json", "info"]:
+    if state.exists():
+        emit(dict(pkg, healthy=True, modified=False))
+    else:
+        emit()
+elif args == ["--json", "repo", "list"]:
+    file = f"metadata-{os.uname().machine}-linux.sdb.zstd"
+    emit(dict(name=repo, enabled=True, signature_verification=False,
+              url="https://github.com/pkgforge/soarpkgs/releases/latest/download/" + file))
+elif args == ["--json", "query", "yazi:soarpkgs"]:
+    print('{"type":"sync_progress"}')
+    if (home / "soar-new").exists():
+        pkg["version"] = "27.0"
+    emit(dict(pkg, pkg_type="static", size=14722461, checksum="a" * 64,
+              download_url="https://example.invalid/yazi"))
+elif args == ["--no-progress", "install", "--yes", "yazi@26.9.1:soarpkgs"]:
+    if (home / "soar-slow").exists():
+        time.sleep(20)
+    state.touch()
+elif args == ["--no-progress", "remove", "--yes", "yazi@26.9.1:soarpkgs"]:
+    state.unlink()
+else:
+    sys.exit(1)

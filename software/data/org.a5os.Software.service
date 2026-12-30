@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.a5os.Software
+Exec=/usr/bin/a5os-software --gapplication-service

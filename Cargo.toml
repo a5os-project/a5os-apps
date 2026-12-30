@@ -1,11 +1,12 @@
 [workspace]
-members = ["actions", "calculator", "clients", "disks", "editor", "monitor", "player", "preview", "settings"]
+members = ["actions", "appearance", "calculator", "clients", "disks", "editor", "mail", "monitor", "player", "preview", "settings", "software"]
 exclude = ["target", "scripts", "tests", "data"]
 resolver = "3"
 
 [workspace.dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_16"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+a5os-appearance = { path = "appearance" }
 a5os-ui = { git = "https://github.com/a5os-project/a5os-ui", rev = "2089d5eff3f1b4a21e6f7798afa551dc6d2a42f1" }
 
 [profile.dev]

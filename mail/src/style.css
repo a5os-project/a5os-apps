@@ -1,0 +1,59 @@
+window.mail .mail-reader,
+window.mail .mail-compose {
+    background: var(--view-bg-color);
+    color: var(--view-fg-color);
+}
+window.mail .mail-body, window.mail .mail-body > text {
+    background: transparent;
+    color: inherit;
+}
+window.mail .mail-compose {
+    padding: var(--a5os-space-md) var(--a5os-space-xl) var(--a5os-space-xl);
+}
+window.mail .mail-compose entry:not(:focus-within):not(.error):not(.warning):not(:disabled) {
+    background: transparent;
+    box-shadow: none;
+}
+window.mail .mail-sidebar-tools {
+    padding: 0 var(--a5os-space-md) var(--a5os-space-sm);
+}
+window.mail .mail-folder {
+    font-weight: bold;
+}
+window.mail .mail-compose dropdown > button {
+    font-weight: normal;
+    padding-left: 0;
+}
+window.mail .mail-avatar > * {
+    background: alpha(var(--accent-bg-color), .16);
+    color: var(--accent-color);
+}
+window.mail .mail-files {
+    padding: var(--a5os-space-xs) var(--a5os-space-sm) var(--a5os-space-xs) var(--a5os-space-md);
+}
+window.mail .mail-linked-body {
+    line-height: 1.45;
+}
+window.mail .mail-footer {
+    padding: var(--a5os-space-xs) var(--a5os-space-md);
+    border-top: 1px solid var(--a5os-outline);
+}
+window.mail .mail-list row {
+    padding: var(--a5os-space-sm) var(--a5os-space-md) var(--a5os-space-sm) var(--a5os-space-xs);
+    border-radius: var(--a5os-radius-card);
+}
+window.mail .mail-list row.loading {
+    background: alpha(var(--accent-bg-color), .08);
+}
+window.mail .mail-list row.current {
+    background: alpha(var(--accent-bg-color), .14);
+    box-shadow: inset 0 0 0 1px alpha(var(--accent-bg-color), .45);
+}
+@media (prefers-contrast: more) {
+    window.mail .mail-list row.current {
+        box-shadow: inset 0 0 0 2px currentColor;
+    }
+}
+window.mail .mail-account {
+    padding-left: var(--a5os-space-md);
+}

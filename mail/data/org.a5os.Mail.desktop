@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Mail
+GenericName=Email Client
+Comment=Read, write and reply to email
+Exec=a5os-mail %U
+Icon=org.a5os.Mail
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;Network;Email;
+Keywords=Email;Message;Inbox;IMAP;SMTP;
+StartupNotify=true
+MimeType=x-scheme-handler/mailto;message/rfc822;
