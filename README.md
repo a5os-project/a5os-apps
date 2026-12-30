@@ -6,13 +6,14 @@
   <a href="settings/README.md">Settings</a> ·
   <a href="preview/README.md">Preview</a> ·
   <a href="editor/README.md">Editor</a> ·
+  <a href="mail/README.md">Mail</a> ·
   <a href="player/README.md">Player</a> ·
   <a href="calculator/README.md">Calculator</a> ·
   <a href="disks/README.md">Disks</a> ·
   <a href="monitor/README.md">System Monitor</a>
 </p>
 
-The [Cargo workspace](Cargo.toml) contains seven desktop applications, a5top
+The [Cargo workspace](Cargo.toml) contains eight desktop applications, a5top
 and the action and client libraries shared with Lumen and the desktop.
 Each application has its own process, icon and launcher. They use the
 [Horizon GTK library](https://github.com/a5os-project/a5os-ui).
@@ -22,6 +23,7 @@ Each application has its own process, icon and launcher. They use the
 | [Settings](settings/README.md) | `a5os-settings background` | Choose light or dark mode and set the accent color. |
 | [Wallpaper](settings/README.md) | `a5os-settings wallpaper` | Browse the pictures and live backgrounds with the arrow keys. Press Enter to keep one or Esc to cancel. |
 | [Editor](editor/README.md) | `a5os-editor notes.json` | Format JSON with **Ctrl+Shift+J**. A single undo restores the input. |
+| [Mail](mail/README.md) | `a5os-mail` | Open an inbox or an `.eml` file. Press **Ctrl+R** to reply. |
 | [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region. Use **Ctrl+T** to recognize text locally. |
 | [Player](player/README.md) | `a5os-player movie.mp4` | Press **P** to watch in a compact window. Press **Esc** to restore the controls. |
 | [Calculator](calculator/README.md) | `a5os-calculator` | Type `0.1+0.2`, press **Enter** and reuse the result. |
@@ -36,7 +38,7 @@ It manages Flatpaks from Flathub, including the default Chromium browser.
 
 ## Build and verification
 
-On Debian 14, install Rust, Cargo, pkg-config, libgtk-4-dev, libadwaita-1-dev and jq.
+On Debian 14, install Rust, Cargo, pkg-config, libgtk-4-dev, libadwaita-1-dev, libssl-dev and jq.
 For the full Preview tests, install bubblewrap, poppler-utils, python3-cairo,
 tesseract-ocr-eng and imagemagick. Use a session that permits unprivileged user namespaces.
 Run `cargo test --locked --workspace` or `cargo run --locked -p a5os-calculator`
@@ -50,8 +52,8 @@ in `apps/` alongside the session, schema and service fixtures. Run
 
 ## Measuring startup
 
-Use the [packaged launch benchmark](https://github.com/a5os-project/a5os/blob/main/docs/performance.md) to compare all
-seven apps. It records window mapping and header drawing separately. Run it
+Use the [packaged launch benchmark](https://github.com/a5os-project/a5os/blob/main/docs/performance.md) to compare the
+seven apps it covers. It records window mapping and header drawing separately. Run it
 on each candidate under comparable load.
 
 ---
