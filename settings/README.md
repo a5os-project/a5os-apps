@@ -40,9 +40,20 @@ at the next sign-in.
   on or off independently for your account. **Desktop and Dialogs** controls
   desktop actions, drive notifications and system prompt styling.
 - **Dock** sets the edge, 16–44 px icon limit, opacity and hiding behavior.
-  **Workspaces** switches between fixed and dynamic layouts and sets which
-  displays participate. Set window gaps from 0 to 48 logical pixels.
-  Turning gaps off preserves their size. **Super+K** opens [Shortcuts](https://github.com/a5os-project/a5os/blob/main/docs/shortcuts.md).
+- **Workspaces** switches between fixed and dynamic workspaces and chooses
+  which displays participate. Under **Window Tiling**, select a default
+  layout to rearrange existing tiles. Its preview follows the layout, gaps,
+  focus border and accent. Select workspace numbers in **Automatic Tiling**
+  to arrange open windows and tile new ones. Deselecting a workspace leaves
+  its windows in place. New windows open floating by default.
+  In **Floating Apps**, choose an installed app or enter an application ID
+  or window class to exclude it from automatic tiling. Use the minus button
+  to remove an exception. Set gaps from 0 to 48 logical pixels or turn them
+  off without losing the size. **Smart Gaps** removes the outside gap around
+  a single full-size tile. **Show Snap Dimensions** displays the target size
+  during drags. **Focus Border** sets the width from 0 (hidden) to 4 pixels
+  and controls animation and visibility on maximized windows.
+- **Super+K** opens [Shortcuts](https://github.com/a5os-project/a5os/blob/main/docs/shortcuts.md).
   Start typing an action or key combination to filter the list. For example,
   search for **width** or **Super+Ctrl+L**. Press **Enter** to edit the first
   matching shortcut. Press the new combination, then **Enter** to set it

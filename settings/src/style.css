@@ -59,3 +59,7 @@
 .a5os .shortcut-page list.nested > row:last-child {
   border-bottom: 1px solid transparent;
 }
+.a5os button.tiling-workspace:checked {
+  color: var(--accent-fg-color);
+  background-color: var(--accent-bg-color);
+}

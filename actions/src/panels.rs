@@ -81,8 +81,14 @@ pub const WORKSPACES: Panel = Panel {
     icon: "preferences-desktop-multitasking-symbolic",
     id: "workspaces",
     routes: &["multitasking"],
-    aliases: &["workspace", "desktops"],
-    keywords: "desktops dynamic fixed multitasking monitors window tiling gaps gap size center switcher",
+    aliases: &[
+        "workspace",
+        "desktops",
+        "tiling",
+        "window tiling",
+        "focus border",
+    ],
+    keywords: "desktops dynamic fixed multitasking monitors window tiling automatic floating gaps gap size focus border snap layout columns monocle center switcher",
 };
 
 pub const SHORTCUTS: Panel = Panel {
