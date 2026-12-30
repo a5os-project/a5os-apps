@@ -1,0 +1,24 @@
+window.a5os .player-status {
+    background-color: var(--window-bg-color);
+}
+
+window.a5os .player-controls {
+    padding: var(--a5os-space-xs) var(--a5os-space-md) var(--a5os-space-md);
+}
+
+window.a5os .player-controls scale {
+    --accent-bg-color: var(--a5os-sunset);
+}
+
+window.a5os button.a5os-primary.player-toggle {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 4px;
+    border-radius: 50%;
+}
+
+window.a5os .player-feedback {
+    padding: 6px var(--a5os-space-md);
+    border-radius: var(--a5os-radius-control);
+    font-weight: 600;
+}

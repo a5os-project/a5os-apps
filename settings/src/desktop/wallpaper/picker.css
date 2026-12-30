@@ -1,0 +1,31 @@
+window.wallpaper-launcher {
+  background: #17171f;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wallpaper-launcher .shade {
+  background: rgba(13,13,22,.39);
+}
+.wallpaper-launcher .coverflow {
+  color: var(--a5os-tint, var(--accent-color));
+}
+.wallpaper-launcher label.caption {
+  background: rgba(23,23,31,.86);
+  color: #f7f7fa;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-weight: 600;
+  font-size: 1.12em;
+}
+.wallpaper-launcher entry.query {
+  padding: 5px 16px;
+  min-height: 34px;
+  border-radius: 20px;
+  outline: none;
+  background: var(--window-bg-color);
+  color: var(--window-fg-color);
+  box-shadow: 0 4px 18px rgba(0,0,0,.24);
+}
+.wallpaper-launcher entry.query image { color: var(--accent-color); margin-right: 10px; }

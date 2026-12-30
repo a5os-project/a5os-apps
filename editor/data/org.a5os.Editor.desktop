@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Editor
+GenericName=Text Editor
+Comment=Edit text, Markdown and source code
+Exec=a5os-editor %U
+Icon=org.a5os.Editor
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;Utility;TextEditor;
+Keywords=Text;Write;Notes;Markdown;Code;
+StartupNotify=true
+MimeType=text/plain;application/x-zerosize;text/rust;text/markdown;text/x-markdown;text/x-log;text/x-readme;text/x-c;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-java;text/x-python;text/x-rust;text/x-go;text/x-makefile;text/css;text/html;text/csv;text/x-ini;application/x-shellscript;application/json;application/xml;application/javascript;text/javascript;application/toml;application/yaml;text/x-yaml;

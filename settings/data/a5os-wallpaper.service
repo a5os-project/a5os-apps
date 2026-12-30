@@ -1,0 +1,16 @@
+[Unit]
+Description=Prepare the A5OS wallpaper picker
+PartOf=gnome-session.target
+After=gnome-session.target org.gnome.Shell@a5os.service
+ConditionUser=!@system
+ConditionEnvironment=XDG_SESSION_CLASS=user
+ConditionEnvironment=XDG_CURRENT_DESKTOP=A5OS:GNOME
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=exec
+# Keep graphics drivers out of the idle process. Reuse scratch space while
+# scrolling and release free pages when the picker closes.
+Environment=GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan
+Environment=MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=67108864 MALLOC_MMAP_THRESHOLD_=67108864
+ExecStart=/usr/bin/a5os-settings wallpaper --prepare

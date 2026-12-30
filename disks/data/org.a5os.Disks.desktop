@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Disks
+GenericName=Disk Utility
+Comment=View drive health, partitions and storage space
+Exec=a5os-disks
+Icon=org.a5os.Disks
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;System;Filesystem;
+Keywords=Storage;Drive;Disk;SSD;USB;Volume;Mount;Eject;Partition;SMART;
+StartupNotify=true

@@ -1,0 +1,12 @@
+[package]
+name = "a5os-settings"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+a5os-actions = { path = "../actions" }
+a5os-clients = { path = "../clients" }
+gtk = { workspace = true, features = ["v4_22"] }
+adw = { workspace = true, features = ["v1_7"] }
+a5os-ui.workspace = true
+libc = "0.2"

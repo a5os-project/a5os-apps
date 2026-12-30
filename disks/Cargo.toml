@@ -1,0 +1,9 @@
+[package]
+name = "a5os-disks"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gtk.workspace = true
+adw.workspace = true
+a5os-ui.workspace = true

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Preview
+GenericName=Image and PDF Viewer
+Comment=View images and PDF pages, mark up details and export copies
+Exec=a5os-preview %U
+Icon=org.a5os.Preview
+Terminal=false
+StartupNotify=true
+Categories=Graphics;Viewer;
+Keywords=Photo;Document;Crop;Rotate;OCR;
+MimeType=application/pdf;image/png;image/jpeg;image/gif;image/webp;image/tiff;image/bmp;image/avif;image/heic;image/heif;

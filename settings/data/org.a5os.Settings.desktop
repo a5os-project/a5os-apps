@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Personalize the A5OS desktop and manage system settings
+Exec=a5os-settings
+Icon=org.a5os.Settings
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=A5OS;Appearance;Dock;Workspaces;Shortcuts;Network;Bluetooth;Display;Sound;Updates;About;
+StartupNotify=true

@@ -1,0 +1,84 @@
+#!/bin/bash
+# Stands in for Claude Code or Codex, by the name it is started with. Output
+# copies Claude Code 2.1.352 and Codex 0.180.0. State is below ~/.fake/NAME:
+# version, signed-in, servers/, marketplace, plugin. The files hang, garbage,
+# fail-add and fail-plugin change the behavior. A version file beside the
+# program wins, so that a test can install several versions.
+set -eu
+me=${0##*/}
+state=$HOME/.fake/$me
+mkdir -p "$state/servers"
+echo "$me $*" >> "$HOME/.fake/log"
+# Both start an interactive session without arguments.
+if (( ! $# )); then exit; fi
+if [[ $1 == --version ]]; then
+    for file in "${0%/*}/version" "$state/version"; do
+        if [[ -f $file ]]; then version=$(<"$file"); break; fi
+    done
+    if [[ $me == claude ]]; then
+        echo "${version:-2.1.352} (Claude Code)"
+    else
+        echo 'WARNING: proceeding without PATH aliases' >&2
+        echo "codex-cli ${version:-0.180.0}"
+    fi
+    exit
+fi
+if [[ -e $state/hang ]]; then sleep 30 & wait; fi
+if [[ -e $state/garbage && ( $2 == get || $2 == list ) ]]; then echo 'New layout'; exit; fi
+missing() { echo "No MCP server named \"$1\"." >&2; exit 1; }
+case "$me $1 $2" in
+    'claude auth status')
+        if [[ -e $state/signed-in ]]; then
+            echo '{ "loggedIn": true, "email": "someone@example.invalid" }'
+        else
+            echo '{ "loggedIn": false, "authMethod": "none" }'
+            exit 1
+        fi ;;
+    'codex login status') [[ -e $state/signed-in ]] || { echo 'Not logged in' >&2; exit 1; } ;;
+    'claude auth login') touch "$state/signed-in" ;;
+    'claude auth logout') rm "$state/signed-in" ;;
+    'claude mcp get')
+        entry=$state/servers/$3
+        [[ -f $entry ]] || missing "$3"
+        printf '%s:\n  Scope: User config (available in all your projects)\n' "$3"
+        echo '  Status: - Not checked (folder not trusted; run claude here)'
+        cat "$entry"
+        printf '\nTo remove this server, run: claude mcp remove %s -s user\n' "$3" ;;
+    'claude mcp add')
+        # mcp add --scope user --transport stdio NAME -- COMMAND [ARGS...]
+        [[ ! -e $state/fail-add ]] || exit 1
+        entry=$state/servers/$7
+        [[ ! -e $entry ]] || { echo "MCP server $7 already exists in user config" >&2; exit 1; }
+        shift 8
+        printf '  Type: stdio\n  Command: %s\n' "$1" > "$entry"
+        shift
+        if (( $# )); then echo "  Args: $*" >> "$entry"; fi ;;
+    'claude mcp remove') rm "$state/servers/$5" 2>/dev/null || missing "$5" ;;
+    'codex mcp get')
+        [[ -f $state/servers/$3 ]] || missing "$3"
+        cat "$state/servers/$3" ;;
+    'codex mcp add')
+        name=$3
+        shift 4
+        jq -n --arg command "$1" '{enabled: true, transport: {type: "stdio", command: $command,
+            args: $ARGS.positional, env: null, env_vars: [], cwd: null}}' --args -- "${@:2}" > "$state/servers/$name" ;;
+    'codex mcp remove') rm -f "$state/servers/$3" ;;
+    *' plugin list')
+        entry='empty'
+        if [[ -e $state/plugin ]]; then
+            entry='{id: "a5os-state@a5os", pluginId: "a5os-state@a5os", enabled: true,
+                readFromFolder: "/usr/share/a5os/agents/plugins/a5os-state"}'
+        fi
+        if [[ $me == claude ]]; then
+            jq -n "[{id: \"example@builtin\", enabled: true}, $entry]"
+        else
+            jq -n "{installed: [$entry], available: []}"
+        fi ;;
+    *' plugin marketplace')
+        if [[ $3 == add ]]; then echo "$4" > "$state/marketplace"; else rm "$state/marketplace"; fi ;;
+    'claude plugin install'|'codex plugin add')
+        [[ -e $state/marketplace && ! -e $state/fail-plugin ]] || exit 1
+        touch "$state/plugin" ;;
+    'claude plugin uninstall'|'codex plugin remove') rm "$state/plugin" ;;
+    *) exit 64 ;;
+esac

@@ -1,0 +1,43 @@
+# A5OS applications
+
+The [Cargo workspace](Cargo.toml) contains seven desktop applications, a5top
+and the action and client libraries shared with Lumen and the desktop.
+Each application has its own process, icon and launcher. They use the
+[Horizon GTK library](https://github.com/a5os-project/a5os-ui).
+
+| Application | Command | Try it |
+| --- | --- | --- |
+| [Settings](settings/README.md) | `a5os-settings background` | Choose light or dark mode and set the accent color. |
+| [Wallpaper](settings/README.md) | `a5os-settings wallpaper` | Browse the six pictures with the arrow keys. Press Enter to keep one or Esc to cancel. |
+| [Editor](editor/README.md) | `a5os-editor notes.json` | Format JSON with **Ctrl+Shift+J**. A single undo restores the input. |
+| [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region. Use **Ctrl+T** to recognize text locally. |
+| [Player](player/README.md) | `a5os-player movie.mp4` | Press **P** to watch in a compact window. Press **Esc** to restore the controls. |
+| [Calculator](calculator/README.md) | `a5os-calculator` | Type `0.1+0.2`, press **Enter** and reuse the result. |
+| [Terminal monitor](monitor/README.md#terminal-monitor) | `a5top` | Press **/** to find a process and **Enter** for its threads. |
+| [System Monitor](monitor/README.md) | `a5os-monitor` | Press **Ctrl+F** to find a process, **Ctrl+M** for Mini Monitor or **Ctrl+I** for Resource Insights. |
+| [Disks](disks/README.md) | `a5os-disks` | Check free space and open a mounted volume in Files. |
+
+[Files](https://github.com/a5os-project/harbor) handles folders and archive activation separately.
+The archive preview never starts extraction without a user action.
+For additional apps, open [Software](https://github.com/a5os-project/a5os/blob/main/README.md#software-and-flatpak).
+It manages Flatpaks from Flathub, including the default Chromium browser.
+
+## Build and verification
+
+On Debian 14, install Rust, Cargo, pkg-config, libgtk-4-dev and libadwaita-1-dev.
+For the full Preview tests, install bubblewrap, poppler-utils, python3-cairo,
+tesseract-ocr-eng and imagemagick. Use a session that permits unprivileged user namespaces.
+Run `cargo test --locked --workspace` or `cargo run --locked -p a5os-calculator`
+here. Use an isolated test session for manual checks. Settings writes real user preferences.
+
+For packaging and desktop integration, run `make sources` in the
+[A5OS checkout](https://github.com/a5os-project/a5os). It places this repository
+in `apps/` alongside the session, schema and service fixtures. Run
+`make build` and `bash tests/apps-default.sh` there. See the
+[desktop checks](https://github.com/a5os-project/a5os/blob/main/docs/development.md#desktop-application-checks).
+
+## Measuring startup
+
+Use the [packaged launch benchmark](https://github.com/a5os-project/a5os/blob/main/docs/performance.md) to compare all
+seven apps. It records window mapping and header drawing separately. Run it
+on each candidate under comparable load.

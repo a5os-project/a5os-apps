@@ -1,0 +1,43 @@
+# Query	panel	argument	section
+blu	bluetooth	bluetooth	Setup
+BLUETOOTH	bluetooth	bluetooth	Setup
+Wi-Fi	network	network	Setup
+wifi	network	wifi	Setup
+Wi‑Fi	network	network	Setup
+wi fi	network	network	Setup
+netværk	network	network	Setup
+touchpad	hardware	hardware	Setup
+touch pad	hardware	hardware	Setup
+pegefelt	hardware	hardware	Setup
+power	hardware	power	Setup
+sound	hardware	sound	Setup
+notifications	privacy	notifications	Setup
+meddelelser	privacy	privacy	Setup
+printer	printers	printers	Setup
+print	printers	printers	Setup
+imprimante	printers	printers	Setup
+Drucker	printers	printers	Setup
+Colour	color	color	Setup
+display	display	display	Setup
+skærm	display	display	Setup
+keyboard	shortcuts	keyboard	Setup
+wireguard	vpn	vpn	Setup
+language	region	region	Setup
+default apps	applications	applications	Setup
+ai	ai	ai	Setup
+agents	ai	ai	Setup
+assistant	ai	ai	Setup
+Claude	ai	ai	Setup
+codex	ai	ai	Setup
+accounts	users	users	Setup
+accessibility	system	system	Setup
+developer	developer	developer	Setup
+top bar	appearance	appearance	Style
+control centre	appearance	appearance	Style
+dock	dock	dock	Style
+workspaces	workspaces	workspaces	Style
+updates	updates	updates	Update
+system updates	updates	updates	Update
+check for updates	updates	updates	Update
+opdateringer	updates	updates	Update
+about a5os	about	about	About

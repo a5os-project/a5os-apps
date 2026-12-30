@@ -1,0 +1,58 @@
+#!/bin/bash
+# Stands in for npm. Behavior comes from files in $FAKE: tags, slow, key.pem from
+# stage-installer, reports (the version that the client prints) and signature:
+# none, other (it covers other files), unknown (a new key), garbage or offline.
+# It installs $A5OS_FAKE_CLIENT, or a script that prints its version.
+# tests/agent-registry.py uses the real npm.
+set -eu
+echo "$*" >> "$FAKE/log"
+# Any hash will do, since nothing here compares it with the files.
+hash() { echo "sha512-$(printf %s "$1" | openssl dgst -sha512 -binary | base64 -w0)"; }
+case "$1" in
+    dist-tag) [[ -e $FAKE/tags ]] || exit 1; cat "$FAKE/tags" ;;
+    install)
+        [[ " $* " == *' --ignore-scripts '* && " $* " == *' --package-lock=true '* && " $* " != *' --global '* ]]
+        [[ ${npm_config_cache:?} == "$PWD/cache" ]]
+        mkdir -p cache
+        touch cache/archive
+        if [[ -e $FAKE/slow ]]; then
+            sleep 60 &
+            echo $! > "$FAKE/helper"
+            wait
+        fi
+        spec=${*: -1}
+        package=${spec%@*} version=${spec##*@}
+        name=claude
+        if [[ $spec == @openai/* ]]; then name=codex; fi
+        mkdir -p node_modules/.bin "node_modules/$package"
+        echo '{}' > "node_modules/$package/package.json"
+        jq -n --arg place "node_modules/$package" --arg version "$version" --arg hash "$(hash "$spec")" \
+            '{lockfileVersion: 3, packages: {"": {}, ($place): {version: $version, integrity: $hash}}}' > package-lock.json
+        if [[ -n ${A5OS_FAKE_CLIENT:-} ]]; then
+            cp "$A5OS_FAKE_CLIENT" "node_modules/.bin/$name"
+            echo "$version" > node_modules/.bin/version
+            exit
+        fi
+        if [[ -e $FAKE/reports ]]; then version=$(<"$FAKE/reports"); fi
+        # Claude Code needs its install script before it starts.
+        # shellcheck disable=SC2016
+        printf '#!/bin/bash\nif [[ $0 == *claude && ! -e "$(dirname "$0")/ready" ]]; then exit 1; fi\n%s\n' \
+            "echo '$version' \"(\${DISABLE_AUTOUPDATER:-unset})\" \"\$@\"" > "node_modules/.bin/$name"
+        chmod +x "node_modules/.bin/$name" ;;
+    view)
+        [[ $# == 4 && $3 == dist.signatures && $4 == --json ]]
+        hash=$(hash "$2") id=SHA256:test
+        case "$(cat "$FAKE/signature" 2>/dev/null || true)" in
+            none) exit ;;
+            garbage) echo 'not json'; exit ;;
+            offline) exit 1 ;;
+            other) hash=$(hash other) ;;
+            unknown) id=SHA256:new ;;
+        esac
+        sig=$(printf '%s:%s' "$2" "$hash" | openssl dgst -sha256 -sign "$FAKE/key.pem" | base64 -w0)
+        jq -n --arg id "$id" --arg sig "$sig" '[{keyid: $id, sig: $sig}]' ;;
+    rebuild)
+        [[ $(jq -c .allowScripts package.json) == '{"@anthropic-ai/claude-code":true}' ]]
+        touch node_modules/.bin/ready ;;
+    *) exit 64 ;;
+esac

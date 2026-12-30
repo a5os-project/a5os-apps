@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Calculator
+GenericName=Calculator
+Comment=Calculate expressions, percentages and fractions
+Exec=a5os-calculator
+Icon=org.a5os.Calculator
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;Utility;Calculator;
+Keywords=Math;Arithmetic;Calculate;Percentage;Fraction;
+StartupNotify=true

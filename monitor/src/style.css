@@ -1,0 +1,59 @@
+window.monitor .a5os-page { padding-top: 12px; }
+window.monitor .resource { padding: 9px 12px; }
+window.monitor .metric-title { font-weight: 600; }
+window.monitor .details { padding: 15px 20px 20px; }
+window.monitor .model { color: var(--a5os-secondary); }
+window.monitor .caption { color: var(--a5os-secondary); font-size: .9em; }
+window.monitor .reading { font-size: 2.25em; font-weight: 650; letter-spacing: -0.8px; font-variant-numeric: tabular-nums; }
+window.monitor .chart, window.monitor .facts { padding: 14px 18px; }
+window.monitor .facts .model { font-size: .96em; }
+window.monitor .resource .caption, window.monitor .property { font-variant-numeric: tabular-nums; }
+window.monitor .navigation-sidebar row.tools { margin-top: 16px; }
+window.monitor .navigation-sidebar row.resource:selected .metric-title { color: var(--a5os-sunset); }
+window.monitor .titles { padding-top: 5px; padding-bottom: 5px; }
+window.monitor .property { font-weight: 550; }
+window.monitor .cpu { color: var(--a5os-sunset); }
+window.monitor .ram { color: var(--a5os-teal, currentColor); }
+window.monitor .disk { color: var(--a5os-blue, currentColor); }
+window.monitor .network { color: #8852ad; }
+window.monitor .gpu { color: #b93466; }
+window.monitor.dark .ram { color: #5acbc4; }
+window.monitor.dark .disk { color: #8dabed; }
+window.monitor.dark .network { color: #ce9dfa; }
+window.monitor.dark .gpu { color: #fa8bad; }
+@media (prefers-contrast: more) {
+  window.monitor .plot, window.monitor.dark .plot { color: var(--window-fg-color); }
+}
+window.monitor .processes { padding: 0; font-variant-numeric: tabular-nums; }
+window.monitor .processes columnview,
+window.monitor .processes listview { background: transparent; }
+window.monitor .processes header { background: transparent; border-bottom: 1px solid var(--a5os-outline); }
+window.monitor .processes header button { padding: 7px 8px; }
+window.monitor .processes header button > box { color: var(--a5os-secondary); font-size: .92em; font-weight: 600; }
+window.monitor .processes header button:hover > box,
+window.monitor .processes header button sort-indicator { color: var(--a5os-sunset); }
+window.monitor .processes listview row { padding: 0; }
+window.monitor .processes cell { padding: 2px 6px; }
+window.monitor .processes .group { font-weight: 600; }
+window.monitor .processes .process-meta,
+window.monitor .processes button { color: var(--a5os-secondary); }
+window.monitor .processes button.end-process:hover { color: var(--destructive-color); }
+window.monitor .processes .heat trough,
+window.monitor .processes .heat progress { min-height: 26px; min-width: 0; border-radius: 6px; background: transparent; }
+window.monitor .processes .cpu progress { background-color: alpha(var(--a5os-tint),.24); }
+window.monitor .processes .ram progress { background-color: alpha(var(--a5os-teal, currentColor),.22); }
+window.monitor .processes .gpu progress { background-color: rgba(215, 91, 147, .21); }
+window.monitor .processes .disk progress { background-color: alpha(var(--a5os-blue, currentColor),.21); }
+window.monitor .processes .network progress { background-color: rgba(165, 104, 214, .18); }
+@media (prefers-contrast: more) {
+  window.monitor .processes .heat progress { background: transparent; }
+}
+window.monitor .column-options { padding: 8px; }
+window.monitor .column-options checkbutton { padding: 4px; }
+window.monitor .thread-row { padding: 9px 14px; font-variant-numeric: tabular-nums; }
+window.monitor .processor {
+  background: alpha(var(--window-fg-color), .045);
+  border-radius: var(--a5os-radius-control);
+  padding: 4px 10px;
+}
+window.monitor button.processor:hover { background: alpha(var(--a5os-tint),.14); }

@@ -1,0 +1,61 @@
+.a5os .landscape { border-radius: var(--a5os-radius-control); background: var(--window-bg-color); }
+.a5os .swatches flowboxchild { padding: 5px 2px; }
+.a5os button.swatch {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+.a5os button.swatch:not(:checked) image { opacity: 0; }
+.a5os button.swatch:checked { box-shadow: 0 0 0 2px var(--window-bg-color), 0 0 0 4px var(--window-fg-color); }
+.a5os button.swatch:hover { filter: brightness(1.12); }
+
+.a5os .a5os-sidebar .navigation-sidebar > row {
+  min-height: 34px;
+  border-radius: 8px;
+  padding-top: 0; padding-bottom: 0;
+}
+.a5os .a5os-sidebar .navigation-sidebar:not(.filtered) > row.section-start {
+  margin-top: 12px;
+}
+.a5os .settings-page preferencesgroup + preferencesgroup { margin-top: 6px; }
+.a5os button.style-preview {
+  background: transparent;
+  box-shadow: none;
+  padding: 3px;
+  border-radius: 10px;
+}
+.a5os button.style-preview:checked .landscape {
+  outline: 2px solid var(--accent-bg-color);
+  outline-offset: 2px;
+}
+.a5os button.style-preview:hover .landscape { filter: brightness(1.06); }
+@media not (prefers-contrast: more) {
+  .a5os .a5os-sidebar .navigation-sidebar > row:not(:selected) image {
+    color: var(--a5os-secondary);
+  }
+  .a5os .settings-page list.boxed-list {
+    background: color-mix(in srgb, var(--card-bg-color) 72%, var(--window-bg-color));
+    box-shadow: none;
+  }
+  .a5os .settings-page list.boxed-list > row,
+  .a5os .settings-page list.nested > row {
+    border-bottom-color: alpha(currentColor, .065);
+  }
+  .a5os .settings-page list.nested,
+  .a5os .settings-page list.boxed-list list.boxed-list {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+.a5os .shortcut-icon { color: var(--accent-color); }
+.a5os .shortcut-row .subtitle {
+  color: var(--a5os-secondary);
+  font-weight: 500;
+  opacity: 1;
+}
+/* Keep row heights stable when filtering changes the last visible item. */
+.a5os .shortcut-page list.boxed-list > row:last-child,
+.a5os .shortcut-page list.nested > row:last-child {
+  border-bottom: 1px solid transparent;
+}

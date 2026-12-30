@@ -1,0 +1,9 @@
+window.a5os .preview-canvas {
+    background-color: color-mix(in srgb, var(--window-bg-color) 68%, var(--a5os-outline));
+}
+
+window.a5os button.preview-value {
+    padding-left: var(--a5os-space-sm);
+    padding-right: var(--a5os-space-sm);
+    font-weight: 600;
+}

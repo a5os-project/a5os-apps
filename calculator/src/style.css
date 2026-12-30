@@ -1,0 +1,61 @@
+window.calculator .display {
+    margin: 16px 20px 20px;
+    font-feature-settings: "tnum";
+}
+window.calculator entry.formula {
+    font-size: 1.55em;
+    letter-spacing: 0.6px;
+    font-weight: 500;
+    padding: 4px 0;
+    color: var(--a5os-secondary);
+    background: none;
+    box-shadow: none;
+    outline: none;
+}
+window.calculator .answer {
+    font-size: 3.25em;
+    font-weight: 700;
+}
+window.calculator .answer.medium { font-size: 2em; }
+window.calculator .answer.small { font-size: 1.35em; }
+window.calculator .answer.error { font-size: 1.15em; }
+window.calculator .keypad {
+    margin: 0 16px 16px;
+}
+window.calculator .keypad button {
+    min-width: 42px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: var(--a5os-radius-card);
+    font-size: 1.65em;
+    font-weight: 500;
+    font-feature-settings: "tnum";
+}
+window.calculator .keypad .digit {
+    background-color: var(--a5os-surface);
+    box-shadow: none;
+}
+window.calculator .keypad .operator {
+    font-size: 2em;
+    background-color: color-mix(in srgb, var(--a5os-tint) 13%, var(--window-bg-color));
+    color: var(--a5os-focus);
+}
+window.calculator .keypad .function {
+    font-size: 1.35em;
+    font-weight: 600;
+    color: var(--a5os-secondary);
+}
+window.calculator .keypad .clear {
+    background-color: color-mix(in srgb, var(--window-fg-color) 7%, var(--window-bg-color));
+    color: var(--window-fg-color);
+}
+window.calculator .keypad .a5os-primary {
+    font-size: 2em;
+    font-weight: 700;
+}
+window.calculator .keypad button:hover { filter: brightness(0.94); }
+window.calculator .keypad button:active { filter: brightness(0.85); }
+window.calculator .answer.pending {
+    color: var(--a5os-secondary);
+    font-size: 2em;
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=System Monitor
+Comment=View resource usage and manage running processes
+Exec=a5os-monitor
+Icon=org.a5os.Monitor
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;System;Monitor;
+Keywords=CPU;Memory;RAM;Disk;Network;GPU;Performance;Processes;Task Manager;
+StartupNotify=true

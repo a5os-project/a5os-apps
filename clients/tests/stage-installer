@@ -1,0 +1,14 @@
+#!/bin/bash
+# Usage: stage-installer USR KEY. Copies the client installer into a tree of its
+# own that trusts only a key made here, so that a test can sign packages.
+set -eu
+source=$(realpath "$(dirname "$0")/../../../packages/a5os-desktop/usr")
+usr=$1 key=$2
+mkdir -p "$usr"/{bin,lib/a5os,share/a5os}
+cp -P "$source"/bin/{a5os-agent,agent-tools} "$usr/bin/"
+cp "$source"/lib/a5os/agent-{clients,signatures} "$usr/lib/a5os/"
+cp -r "$source/share/a5os/agents" "$usr/share/a5os/"
+openssl ecparam -name prime256v1 -genkey -noout -out "$key"
+jq --arg key "$(openssl pkey -in "$key" -pubout -outform DER | base64 -w0)" \
+    '.keys[0] += {keyid: "SHA256:test", key: $key}' "$source/share/a5os/agents/npm-keys.json" \
+    > "$usr/share/a5os/agents/npm-keys.json"

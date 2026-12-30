@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper
+Comment=Preview and choose a desktop background
+Exec=a5os-settings wallpaper
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=Background;Horizon;Ascent;Beacon;Day;Dusk;
+StartupNotify=true

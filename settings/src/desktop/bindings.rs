@@ -1,0 +1,226 @@
+//! Capture one accelerator without overwriting secondary shortcuts.
+use crate::widgets::error;
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+// Mutter also accepts physical XKB keycodes for shortcuts such as tile
+// resizing. Use the same keymap for the displayed label and conflict checks.
+pub(super) fn parse(accel: &str) -> Option<(gdk::Key, gdk::ModifierType)> {
+    gtk::accelerator_parse(accel).or_else(|| {
+        let display = gdk::Display::default()?;
+        let (_, codes, mods) = gtk::accelerator_parse_with_keycode(accel, Some(&display))?;
+        let keys = display.map_keycode(*codes.first()?)?;
+        Some((keys.first()?.1, mods))
+    })
+}
+
+fn conflict(prefs: &gio::Settings, key: &str, accel: &str) -> Option<String> {
+    let candidate = parse(accel)?;
+    let source = gio::SettingsSchemaSource::default()?;
+    for id in [
+        "org.gnome.desktop.wm.keybindings",
+        "org.gnome.mutter.keybindings",
+        "org.gnome.mutter.wayland.keybindings",
+        "org.gnome.shell.keybindings",
+        "org.gnome.settings-daemon.plugins.media-keys",
+        "org.a5os.terminal",
+        "org.a5os.shortcuts",
+        "org.a5os.tiling",
+        "org.a5os.overview",
+        "org.a5os.power",
+        "org.a5os.controls",
+        "org.a5os.osd",
+    ] {
+        let Some(schema) = source.lookup(id, true) else {
+            continue;
+        };
+        let other = gio::Settings::new(id);
+        for name in schema.list_keys() {
+            if prefs.schema_id().as_deref() == Some(id) && name == key {
+                continue;
+            }
+            if other
+                .value(&name)
+                .get::<Vec<String>>()
+                .is_some_and(|items| items.iter().any(|s| parse(s) == Some(candidate)))
+            {
+                return Some(if id.starts_with("org.a5os.") {
+                    schema
+                        .key(&name)
+                        .summary()
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| name.replace('-', " "))
+                } else {
+                    name.replace('-', " ")
+                });
+            }
+        }
+        if id.ends_with("media-keys")
+            && schema.has_key("custom-keybindings")
+            && let Some(custom) = source.lookup(&format!("{id}.custom-keybinding"), true)
+        {
+            for path in other.strv("custom-keybindings") {
+                if !path.starts_with('/') || !path.ends_with('/') || path.contains("//") {
+                    continue;
+                }
+                let binding =
+                    gio::Settings::new_full(&custom, gio::SettingsBackend::NONE, Some(&path));
+                if parse(&binding.string("binding")) == Some(candidate) {
+                    return Some(binding.string("name").into());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn valid(key: gdk::Key, mods: gdk::ModifierType) -> bool {
+    gtk::accelerator_valid(key, mods)
+        && (mods.intersects(
+            gdk::ModifierType::CONTROL_MASK
+                | gdk::ModifierType::SUPER_MASK
+                | gdk::ModifierType::ALT_MASK
+                | gdk::ModifierType::META_MASK,
+        ) || (gdk::Key::F1..=gdk::Key::F35).contains(&key)
+            || key == gdk::Key::Print)
+}
+
+pub(super) fn edit(row: &adw::ActionRow, prefs: &gio::Settings, key: &str) {
+    let hint = if prefs.strv(key).len() > 1 {
+        "Press a new combination for the first shortcut. Other shortcuts stay assigned."
+    } else {
+        "Press a new key combination. Escape cancels."
+    };
+    let dialog = adw::AlertDialog::new(Some(&row.title()), Some(hint));
+    dialog.set_prefer_wide_layout(true);
+    let preview = gtk::Label::builder()
+        .label(format!("Current · {}", row.subtitle().unwrap_or_default()))
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .css_classes(["heading"])
+        .hexpand(true)
+        .build();
+    let target = gtk::Box::builder()
+        .css_classes(["a5os-card"])
+        .focusable(true)
+        .build();
+    target.append(&preview);
+    dialog.set_extra_child(Some(&target));
+    // Keep Enter away from Reset and Disable until explicitly tabbed to.
+    dialog.set_focus(Some(&target));
+    dialog.add_responses(&[
+        ("reset", "Reset"),
+        ("disable", "Disable"),
+        ("cancel", "Cancel"),
+        ("set", "Set"),
+    ]);
+    dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
+    dialog.set_response_enabled("set", false);
+    dialog.set_close_response("cancel");
+    dialog.set_default_response(Some("set"));
+    dialog.set_response_appearance("disable", adw::ResponseAppearance::Destructive);
+    dialog.set_response_enabled("disable", !prefs.strv(key).is_empty());
+    let capture = gtk::EventControllerKey::new();
+    capture.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let value = Rc::new(RefCell::new(String::new()));
+    let key = key.to_owned();
+    capture.connect_key_pressed(glib::clone!(
+        #[weak]
+        dialog,
+        #[strong]
+        prefs,
+        #[strong]
+        key,
+        #[strong]
+        value,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |controller, pressed, _, state| {
+            if controller
+                .current_event()
+                .and_then(|event| event.downcast::<gdk::KeyEvent>().ok())
+                .is_some_and(|event| event.is_modifier())
+            {
+                return glib::Propagation::Proceed;
+            }
+            if pressed == gdk::Key::Escape
+                || pressed == gdk::Key::Tab
+                || pressed == gdk::Key::ISO_Left_Tab
+                || (pressed == gdk::Key::Return && state.is_empty())
+            {
+                return glib::Propagation::Proceed;
+            }
+            let mods = state & gtk::accelerator_get_default_mod_mask();
+            let pressed = pressed.to_lower();
+            target.grab_focus();
+            dialog.set_response_enabled("set", false);
+            if valid(pressed, mods) {
+                let accel = gtk::accelerator_name(pressed, mods);
+                if let Some(other) = conflict(&prefs, &key, &accel) {
+                    preview.set_label(&format!(
+                        "{} is used by {other}",
+                        gtk::accelerator_get_label(pressed, mods)
+                    ));
+                } else {
+                    preview.set_label(&gtk::accelerator_get_label(pressed, mods));
+                    value.replace(accel.into());
+                    dialog.set_response_enabled("set", true);
+                    if let Some(set) = dialog.default_widget() {
+                        set.grab_focus();
+                    }
+                }
+            } else {
+                preview.set_label("Include Ctrl, Alt or Super, or use a function key");
+            }
+            glib::Propagation::Stop
+        }
+    ));
+    dialog.add_controller(capture);
+    dialog.connect_response(
+        None,
+        glib::clone!(
+            #[weak]
+            row,
+            #[strong]
+            prefs,
+            move |_, response| {
+                let mut keys = prefs.get::<Vec<String>>(&key);
+                match response {
+                    "reset" => {
+                        if let Some(values) = prefs
+                            .default_value(&key)
+                            .and_then(|v| v.get::<Vec<String>>())
+                            && let Some(other) =
+                                values.iter().find_map(|s| conflict(&prefs, &key, s))
+                        {
+                            error(&row, "Default shortcut is in use", &other);
+                            return;
+                        }
+                        prefs.reset(&key);
+                        return;
+                    }
+                    "disable" => keys.clear(),
+                    "set" => {
+                        let accel = value.borrow();
+                        if let Some(other) = conflict(&prefs, &key, &accel) {
+                            error(&row, "Shortcut is in use", &other);
+                            return;
+                        }
+                        if !keys.is_empty() {
+                            keys.remove(0);
+                        }
+                        keys.retain(|s| parse(s) != parse(accel.as_str()));
+                        keys.insert(0, accel.clone());
+                    }
+                    _ => return,
+                }
+                if let Err(e) = prefs.set(&key, keys) {
+                    error(&row, "Could not save shortcut", &e.to_string());
+                }
+            }
+        ),
+    );
+    dialog.present(Some(row));
+}

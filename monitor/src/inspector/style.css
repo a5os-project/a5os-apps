@@ -1,0 +1,14 @@
+window.monitor .inspector stackswitcher button {
+  min-width: 0;
+  padding: 5px 8px;
+}
+window.monitor .inspector .a5os-card:not(.processes) {
+  padding: 10px 16px;
+  font-variant-numeric: tabular-nums;
+}
+window.monitor .a5os-page.inspector {
+  padding-bottom: 14px;
+}
+window.monitor .inspector .thread-row {
+  padding: 6px 14px;
+}
