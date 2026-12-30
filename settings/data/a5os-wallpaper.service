@@ -9,8 +9,8 @@ ConditionKernelCommandLine=!boot=live
 
 [Service]
 Type=exec
-# Keep graphics drivers out of the idle process. Reuse scratch space while
-# scrolling and release free pages when the picker closes.
-Environment=GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan
+# Composite the moving cards and the live GL preview with the same renderer.
+# GTK falls back to Cairo when GL is unavailable.
+Environment=GSK_RENDERER=gl
 Environment=MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=67108864 MALLOC_MMAP_THRESHOLD_=67108864
 ExecStart=/usr/bin/a5os-settings wallpaper --prepare

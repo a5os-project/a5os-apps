@@ -7,6 +7,11 @@ use super::*;
 use crate::widgets::error;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
+
+// Let the strip get most of the way to its destination before starting
+// a full-size decode or compiling a live scene.
+const PREVIEW_DELAY: Duration = Duration::from_millis(140);
 
 pub(crate) fn run() -> glib::ExitCode {
     let prepare = std::env::args_os()
@@ -129,6 +134,7 @@ pub(super) struct Picker {
     flow: Carousel,
     background: RefCell<Option<String>>,
     decoding: Cell<bool>,
+    preview_timer: RefCell<Option<glib::SourceId>>,
     search: gtk::Entry,
     preview: gtk::Picture,
     status: gtk::Label,
@@ -163,6 +169,7 @@ impl Picker {
             index: Cell::new(selected.or(Some(usize::from(dark)))),
             background: RefCell::default(),
             decoding: Cell::new(false),
+            preview_timer: RefCell::default(),
             items: RefCell::default(),
             preview: gtk::Picture::new(),
             status: gtk::Label::builder()
@@ -283,15 +290,82 @@ impl Picker {
     pub(super) fn play(&self) {
         let Some(motion) = &self.motion else { return };
         let index = self.selected().and_then(|item| self.animated(item));
-        motion.view.show_scene(index.zip(self.look()));
+        let scene = index
+            .filter(|_| self.preview_timer.borrow().is_none())
+            .and_then(|index| self.look().map(|look| (index, look)));
+        motion.view.show_scene(scene);
         if let Some((bar, original)) = self.bar.borrow().as_ref() {
             original.queue_draw();
             bar.set_visible(index.is_some());
         }
     }
 
+    fn cancel_preview(&self) {
+        // An in-flight decode may finish after another selection or Escape.
+        self.background.take();
+        if let Some(timer) = self.preview_timer.take() {
+            timer.remove();
+        }
+    }
+
+    fn schedule_preview(self: &Rc<Self>, path: Option<String>) {
+        self.cancel_preview();
+        let Some(path) = path.filter(|_| self.preview.root().is_some()) else {
+            return;
+        };
+        if self.opening.get() {
+            self.load_preview(path);
+            return;
+        }
+        let timer = glib::timeout_add_local_once(
+            PREVIEW_DELAY,
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move || {
+                    picker.preview_timer.take();
+                    picker.play();
+                    picker.load_preview(path);
+                }
+            ),
+        );
+        self.preview_timer.replace(Some(timer));
+    }
+
+    fn load_preview(self: &Rc<Self>, path: String) {
+        self.background.replace(Some(path));
+        if self.decoding.replace(true) {
+            return;
+        }
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            async move {
+                // A slow file can outlive the delay for the next selection.
+                // Keep one worker and pick up only the latest settled request.
+                while picker.preview.root().is_some() {
+                    let Some(path) = picker.background.borrow().clone() else {
+                        break;
+                    };
+                    let full = if builtin(&path).is_some() {
+                        picker.cache.native(&path, picker.opening.get()).await
+                    } else {
+                        decode(&gio::File::for_uri(&path), 3840, 2160).await
+                    };
+                    if picker.background.borrow().as_ref() == Some(&path) {
+                        if let Some(texture) = full {
+                            picker.preview.set_paintable(Some(&texture));
+                        }
+                        break;
+                    }
+                }
+                picker.decoding.set(false);
+                picker.reveal();
+            }
+        ));
+    }
+
     fn show_selection(self: &Rc<Self>) {
-        self.play();
         let animated = self.selected().and_then(|item| self.animated(item));
         let items = self.items.borrow();
         let selected = self.selected().and_then(|i| items.get(i));
@@ -319,36 +393,11 @@ impl Picker {
                 item.uri.clone()
             }
         });
-        if *self.background.borrow() != path {
-            self.background.replace(path);
+        if self.preview_timer.borrow().is_some() || *self.background.borrow() != path {
             self.preview.set_paintable(image.as_ref());
-            if image.is_some() && self.preview.root().is_some() && !self.decoding.replace(true) {
-                glib::spawn_future_local(glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    async move {
-                        loop {
-                            let Some(path) = picker.background.borrow().clone() else {
-                                break;
-                            };
-                            let full = if builtin(&path).is_some() {
-                                picker.cache.native(&path, picker.opening.get()).await
-                            } else {
-                                decode(&gio::File::for_uri(&path), 3840, 2160).await
-                            };
-                            if picker.background.borrow().as_ref() == Some(&path) {
-                                if let Some(texture) = full {
-                                    picker.preview.set_paintable(Some(&texture));
-                                }
-                                break;
-                            }
-                        }
-                        picker.decoding.set(false);
-                        picker.reveal();
-                    }
-                ));
-            }
+            self.schedule_preview(path);
         }
+        self.play();
         let pair = self.target.selected() == 2;
         self.target.set_sensitive(animated.is_none());
         let allowed = match self.target.selected() {
@@ -1008,6 +1057,7 @@ fn connect(
         #[strong]
         picker,
         move |_| {
+            picker.cancel_preview();
             picker.draft.revert();
             if let Some(motion) = &picker.motion {
                 motion.prefs.revert();
@@ -1094,6 +1144,7 @@ pub(super) fn test_selection() {
         3,
     )
     .upcast();
+    test_browsing(&image);
     for item in picker.items.borrow().iter() {
         item.set_texture(Some(&image));
     }
@@ -1155,6 +1206,54 @@ pub(super) fn test_selection() {
     assert_eq!(prefs.string(DARK), dusk);
 
     test_motion(&image, &prefs, &dusk);
+}
+
+#[cfg(test)]
+fn test_browsing(cover: &gdk::Texture) {
+    let picker = Picker::new(true, false, Rc::default());
+    let window = gtk::Window::builder().child(&picker.preview).build();
+    picker.opening.set(false);
+    for item in picker.items.borrow().iter() {
+        item.set_texture(Some(cover));
+    }
+
+    // Arrow repeats update the picture and Keep immediately, without
+    // starting any full-size loads, even when animations are disabled.
+    for _ in 0..6 {
+        picker.step(1);
+        assert!(picker.keep.is_sensitive());
+        assert_eq!(
+            picker
+                .preview
+                .paintable()
+                .and_downcast::<gdk::Texture>()
+                .as_ref(),
+            Some(cover)
+        );
+        assert!(picker.preview_timer.borrow().is_some());
+        assert!(!picker.decoding.get());
+        assert!(picker.background.borrow().is_none());
+    }
+    picker.search.set_text("no results");
+    picker.filter();
+    assert!(picker.preview_timer.borrow().is_none());
+    assert!(picker.preview.paintable().is_none());
+
+    // A worker still finishing the previous picture must see only the
+    // last request once the delay expires. Cancellation clears it too.
+    picker.decoding.set(true);
+    picker.search.set_text("dusk");
+    picker.filter();
+    picker.step(1);
+    let context = glib::MainContext::default();
+    context.block_on(glib::timeout_future(
+        PREVIEW_DELAY + Duration::from_millis(30),
+    ));
+    assert!(picker.preview_timer.borrow().is_none());
+    assert_eq!(*picker.background.borrow(), Some(uri(SCENES[1].dusk)));
+    picker.cancel_preview();
+    assert!(picker.background.borrow().is_none());
+    window.destroy();
 }
 
 #[cfg(test)]
