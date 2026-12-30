@@ -12,8 +12,8 @@ Press **Super+Ctrl+Space** or run `a5os-settings wallpaper` to open the
 to bring it to the center. Hold **Space** while browsing to see the picture
 on its own. Type to filter the Day and Dusk pictures and the live
 wallpapers by name. As you move through the cards, the picker shows a
-cached preview immediately. It loads the full picture or starts the live
-animation when you pause. You can press **Enter** or **Esc** at any time.
+cached preview immediately and loads the full picture when you pause.
+Visible Live cards animate in your chosen colors as you browse. You can press **Enter** or **Esc** at any time.
 
 The **Live** cards show the A5 logo on a moving background. The picker finds
 them in `a5os/live` below the system data directories and draws the same GLSL

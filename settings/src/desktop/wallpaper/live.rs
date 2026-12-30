@@ -378,8 +378,11 @@ mod imp {
     impl Live {
         pub(super) fn tick(&self, now: i64) {
             let live = self.obj();
-            if self.drawn.get() && live.card().widget().is_none() {
-                live.card().set_widget(Some(&*live));
+            if self.drawn.get()
+                && let Some(card) = self.card.get()
+                && card.widget().is_none()
+            {
+                card.set_widget(Some(&*live));
             }
             let Some(look) = self.look.get() else { return };
             let elapsed = now - self.last.get();
@@ -489,6 +492,10 @@ impl Live {
         live
     }
 
+    pub(super) fn scene(&self) -> Option<usize> {
+        self.imp().scene.get()
+    }
+
     /// Draw a background, or none to stop all work.
     pub(super) fn show_scene(&self, scene: Option<(usize, Look)>) {
         let imp = self.imp();
@@ -498,7 +505,9 @@ impl Live {
         // An idle picker must not keep the frame clock running.
         if scene.is_none() {
             imp.drawn.set(false);
-            self.card().set_widget(gtk::Widget::NONE);
+            if let Some(card) = imp.card.get() {
+                card.set_widget(gtk::Widget::NONE);
+            }
             if let Some(tick) = imp.ticking.take() {
                 tick.remove();
             }

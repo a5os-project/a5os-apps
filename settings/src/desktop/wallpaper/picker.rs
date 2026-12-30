@@ -10,13 +10,32 @@ use std::rc::Rc;
 use std::time::Duration;
 
 // Let the strip get most of the way to its destination before starting
-// a full-size decode or compiling a live scene.
+// a full-size decode. Live previews never wait for a photo.
 const PREVIEW_DELAY: Duration = Duration::from_millis(140);
 
 pub(crate) fn run() -> glib::ExitCode {
     let prepare = std::env::args_os()
         .nth(2)
         .is_some_and(|arg| arg == "--prepare");
+    // A pre-upgrade service execs this binary with its old environment.
+    // Drop that unit's renderer overrides before GTK opens the display.
+    if !prepare
+        && std::env::var("GSK_RENDERER").as_deref() == Ok("cairo")
+        && std::env::var("GDK_DISABLE").as_deref() == Ok("gl,vulkan")
+        && std::env::var("MALLOC_TRIM_THRESHOLD_").as_deref() == Ok("67108864")
+        && let Ok(program) = std::env::current_exe()
+    {
+        use std::os::unix::process::CommandExt;
+        let error = std::process::Command::new(program)
+            .arg("wallpaper")
+            .env_remove("GDK_DISABLE")
+            .env("GSK_RENDERER", "gl")
+            .exec();
+        glib::g_warning!(
+            "a5os-settings",
+            "Cannot refresh the picker renderer: {error}"
+        );
+    }
     // A login preparation must never activate a window. Only this instance
     // stays registered after the last window closes. Without it, the same
     // command starts a normal single-use GTK application.
@@ -107,6 +126,7 @@ pub(super) struct Motion {
     pub(super) catalog: Rc<Catalog>,
     pub(super) prefs: gio::Settings,
     view: Live,
+    sides: [Live; 4],
 }
 
 impl Motion {
@@ -116,6 +136,7 @@ impl Motion {
         prefs.delay();
         let view = Live::new(catalog.clone());
         Some(Self {
+            sides: std::array::from_fn(|_| Live::new(catalog.clone())),
             catalog,
             prefs,
             view,
@@ -231,6 +252,9 @@ impl Picker {
             bar.0.set_visible(false);
             picker.covers.add_overlay(&bar.0);
             picker.bar.replace(Some(bar));
+            for side in &motion.sides {
+                side.set_parent(&picker.flow);
+            }
             motion.view.card().connect_invalidate_contents(glib::clone!(
                 #[weak(rename_to = flow)]
                 picker.flow,
@@ -273,9 +297,21 @@ impl Picker {
         self.flow.root().and_downcast()
     }
 
+    pub(super) fn side(&self, item: usize) -> Option<&Live> {
+        let index = self.animated(item)?;
+        self.motion
+            .as_ref()?
+            .sides
+            .iter()
+            .find(|view| view.scene() == Some(index))
+    }
+
     pub(super) fn look(&self) -> Option<Look> {
+        self.look_for(self.animated(self.selected()?)?)
+    }
+
+    fn look_for(&self, index: usize) -> Option<Look> {
         let motion = self.motion.as_ref()?;
-        let index = self.selected().and_then(|item| self.animated(item))?;
         Some(Look {
             colors: motion.catalog.colors(&motion.prefs, index),
             speed: motion.prefs.double("speed"),
@@ -286,14 +322,17 @@ impl Picker {
         })
     }
 
-    /// Show the selected live background with the current options.
+    /// The center shares the full-screen frame. Only the two neighbors on
+    /// either side need their own small render targets.
     pub(super) fn play(&self) {
         let Some(motion) = &self.motion else { return };
         let index = self.selected().and_then(|item| self.animated(item));
-        let scene = index
-            .filter(|_| self.preview_timer.borrow().is_none())
-            .and_then(|index| self.look().map(|look| (index, look)));
-        motion.view.show_scene(scene);
+        motion.view.show_scene(index.zip(self.look()));
+        let mut neighbors = self.flow.neighbors(self).into_iter();
+        for side in &motion.sides {
+            let neighbor = neighbors.next().and_then(|item| self.animated(item));
+            side.show_scene(neighbor.and_then(|i| self.look_for(i).map(|look| (i, look))));
+        }
         if let Some((bar, original)) = self.bar.borrow().as_ref() {
             original.queue_draw();
             bar.set_visible(index.is_some());
@@ -324,7 +363,6 @@ impl Picker {
                 self,
                 move || {
                     picker.preview_timer.take();
-                    picker.play();
                     picker.load_preview(path);
                 }
             ),
@@ -393,7 +431,10 @@ impl Picker {
                 item.uri.clone()
             }
         });
-        if self.preview_timer.borrow().is_some() || *self.background.borrow() != path {
+        if animated.is_some() {
+            self.cancel_preview();
+            self.preview.set_paintable(image.as_ref());
+        } else if self.preview_timer.borrow().is_some() || *self.background.borrow() != path {
             self.preview.set_paintable(image.as_ref());
             self.schedule_preview(path);
         }

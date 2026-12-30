@@ -25,8 +25,25 @@ mod imp {
         type ParentType = gtk::Widget;
     }
 
-    impl ObjectImpl for Carousel {}
+    impl ObjectImpl for Carousel {
+        fn dispose(&self) {
+            while let Some(child) = self.obj().first_child() {
+                child.unparent();
+            }
+        }
+    }
     impl WidgetImpl for Carousel {
+        fn size_allocate(&self, width: i32, height: i32, _: i32) {
+            let (w, h) = preview_size(width, height);
+            let mut child = self.obj().first_child();
+            while let Some(view) = child {
+                if view.is_visible() {
+                    view.allocate(w, h, -1, None);
+                }
+                child = view.next_sibling();
+            }
+        }
+
         fn unmap(&self) {
             self.obj().slide(0);
             self.parent_unmap();
@@ -44,6 +61,11 @@ glib::wrapper! {
     pub struct Carousel(ObjectSubclass<imp::Carousel>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+fn preview_size(width: i32, height: i32) -> (i32, i32) {
+    let h = height.clamp(1, 180);
+    ((width * h / height.max(1)).max(1), h)
 }
 
 struct Card {
@@ -92,6 +114,7 @@ impl Card {
         s: &gtk::Snapshot,
         image: Option<&gdk::Texture>,
         moving: Option<&gdk::Paintable>,
+        side: Option<(&Carousel, &super::live::Live)>,
         accent: gdk::RGBA,
     ) {
         let (w, h) = (self.width, self.height);
@@ -121,6 +144,7 @@ impl Card {
             // A moving card has the shape of the display. Crop it like a picture.
             let ratio = moving
                 .map(|moving| moving.intrinsic_aspect_ratio() as f32)
+                .or_else(|| side.map(|(_, view)| view.width() as f32 / view.height().max(1) as f32))
                 .filter(|ratio| *ratio > 0.)
                 .unwrap_or(image.width() as f32 / image.height() as f32);
             let iw = span.max(h * ratio);
@@ -134,6 +158,14 @@ impl Card {
                     gsk::ScalingFilter::Linear,
                     &Rect::new(-iw / 2., -ih / 2., iw, ih),
                 );
+            }
+            if let Some((flow, view)) = side {
+                s.translate(&Point::new(-iw / 2., -ih / 2.));
+                s.scale(
+                    iw / view.width().max(1) as f32,
+                    ih / view.height().max(1) as f32,
+                );
+                flow.snapshot_child(view, s);
             }
             s.restore();
         }
@@ -221,6 +253,25 @@ impl Carousel {
             .collect()
     }
 
+    /// Reuse the strip's wrapping rules, including for short search results.
+    /// Use the destination so all incoming cards are ready during the slide.
+    pub(super) fn neighbors(&self, picker: &Picker) -> Vec<usize> {
+        let visible = picker.visible.borrow();
+        let Some(pos) = visible
+            .iter()
+            .position(|&item| Some(item) == picker.selected())
+        else {
+            return Vec::new();
+        };
+        visible
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &id)| {
+                (i != pos && relative(i, pos, visible.len(), 0.).abs() <= 2.).then_some(id)
+            })
+            .collect()
+    }
+
     pub(super) fn hit(&self, picker: &Picker, x: f64, y: f64) -> Option<usize> {
         self.cards(picker)
             .into_iter()
@@ -241,6 +292,7 @@ impl Carousel {
                     s,
                     items[i].texture.borrow().as_ref(),
                     moving.as_ref(),
+                    picker.side(i).map(|view| (self, view)),
                     self.color(),
                 );
             }
