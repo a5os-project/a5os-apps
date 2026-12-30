@@ -10,3 +10,5 @@ gtk = { workspace = true, features = ["v4_22"] }
 adw = { workspace = true, features = ["v1_7"] }
 a5os-ui.workspace = true
 libc = "0.2"
+roxmltree = "0.21"
+serde_json = "1"

@@ -20,7 +20,15 @@ Drucker	printers	printers	Setup
 Colour	color	color	Setup
 display	display	display	Setup
 skærm	display	display	Setup
-keyboard	shortcuts	keyboard	Setup
+keyboard	input-sources	input-sources	Setup
+keyboard layout	input-sources	input-sources	Setup
+layout	input-sources	input-sources	Setup
+input	input-sources	input-sources	Setup
+input method	input-sources	input-sources	Setup
+Pinyin	input-sources	input-sources	Setup
+tastatur	input-sources	input-sources	Setup
+keyboard shortcuts	shortcuts	shortcuts	Setup
+hotkeys	shortcuts	shortcuts	Setup
 wireguard	vpn	vpn	Setup
 language	region	region	Setup
 default apps	applications	applications	Setup

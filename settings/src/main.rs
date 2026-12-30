@@ -5,6 +5,7 @@ mod connections;
 mod desktop;
 mod handlers;
 mod hardware;
+mod keyboard;
 mod peripherals;
 use a5os_actions::panels as routes;
 #[cfg(test)]
@@ -37,6 +38,10 @@ const SECTIONS: &[Section] = &[
     Section {
         panel: &routes::SHORTCUTS,
         populate: desktop::shortcuts,
+    },
+    Section {
+        panel: &routes::KEYBOARD,
+        populate: keyboard::keyboard,
     },
     Section {
         panel: &routes::NETWORK,
@@ -364,5 +369,6 @@ mod tests {
         assert!(matches(&SECTIONS[0], "system overlays"));
         assert!(matches(&SECTIONS[2], "tiling gaps"));
         assert!(matches(&SECTIONS[3], "resize keys"));
+        assert!(matches(&SECTIONS[4], "language"));
     }
 }

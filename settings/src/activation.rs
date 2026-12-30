@@ -70,6 +70,9 @@ mod tests {
             ("wifi", None, "Connections"),
             ("sound", None, "Hardware"),
             ("applications", None, "Default Apps"),
+            // Super+K uses this route.
+            ("keyboard", None, "Shortcuts"),
+            ("input-sources", None, "Keyboard"),
         ] {
             assert_eq!(SECTIONS[section(panel, detail)].panel.name, name);
         }
