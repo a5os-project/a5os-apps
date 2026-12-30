@@ -24,7 +24,7 @@ It manages Flatpaks from Flathub, including the default Chromium browser.
 
 ## Build and verification
 
-On Debian 14, install Rust, Cargo, pkg-config, libgtk-4-dev and libadwaita-1-dev.
+On Debian 14, install Rust, Cargo, pkg-config, libgtk-4-dev, libadwaita-1-dev and jq.
 For the full Preview tests, install bubblewrap, poppler-utils, python3-cairo,
 tesseract-ocr-eng and imagemagick. Use a session that permits unprivileged user namespaces.
 Run `cargo test --locked --workspace` or `cargo run --locked -p a5os-calculator`
