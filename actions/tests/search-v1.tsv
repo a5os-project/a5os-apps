@@ -36,6 +36,8 @@ top bar	appearance	appearance	Style
 control centre	appearance	appearance	Style
 dock	dock	dock	Style
 workspaces	workspaces	workspaces	Style
+tiling	workspaces	workspaces	Style
+window tiling	workspaces	workspaces	Style
 focus border	workspaces	workspaces	Style
 updates	updates	updates	Update
 system updates	updates	updates	Update
