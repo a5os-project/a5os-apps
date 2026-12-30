@@ -2,7 +2,8 @@
 Name=A5OS Software
 GenericName=App Store
 Comment=Explore Flathub, manage Flatpak apps and discover experimental projects in Labs
-Exec=a5os-software
+Exec=a5os-software %u
+MimeType=x-scheme-handler/appstream;x-scheme-handler/flatpak+https;application/vnd.flatpak.ref;application/vnd.flatpak;application/vnd.flatpak.repo;
 Icon=org.a5os.Software
 Terminal=false
 Type=Application

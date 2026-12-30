@@ -1,7 +1,10 @@
+mod activation;
 mod activity;
 mod appstream;
 mod details;
+mod files;
 mod flatpak;
+mod history;
 mod labs;
 mod labview;
 mod model;
@@ -39,9 +42,10 @@ fn main() -> glib::ExitCode {
     for (name, description) in [
         (
             "mode",
-            "Show overview, installed, updates, shortlist or labs",
+            "Show overview, installed, updates, updated, shortlist or labs",
         ),
         ("search", "Search apps and tools"),
+        ("details", "Show an application by ID"),
     ] {
         app.add_main_option(
             name,
@@ -54,6 +58,7 @@ fn main() -> glib::ExitCode {
     }
     app.connect_startup(|app| {
         a5os_appearance::init();
+        activation::register(app);
         let style = gtk::CssProvider::new();
         style.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(
@@ -102,19 +107,42 @@ fn main() -> glib::ExitCode {
     app.connect_command_line(|app, line| {
         let options = line.options_dict();
         app.activate();
-        let window = app.active_window().unwrap();
-        if let Some(query) = options.lookup::<String>("search").ok().flatten() {
-            let _ = window.activate_action("win.query", Some(&query.to_variant()));
+        let Some(window) = app.active_window().and_downcast::<adw::ApplicationWindow>() else {
+            return glib::ExitCode::FAILURE;
+        };
+        if window.visible_dialog().is_some() {
+            return glib::ExitCode::FAILURE;
+        }
+        if let Some(id) = options.lookup::<String>("details").ok().flatten() {
+            let _ = gtk::prelude::WidgetExt::activate_action(
+                &window,
+                "win.details",
+                Some(&id.to_variant()),
+            );
+        } else if let Some(query) = options.lookup::<String>("search").ok().flatten() {
+            let _ = gtk::prelude::WidgetExt::activate_action(
+                &window,
+                "win.query",
+                Some(&query.to_variant()),
+            );
         } else if let Some(mode) = options.lookup::<String>("mode").ok().flatten() {
             let name = match mode.as_str() {
                 "overview" | "explore" => "win.explore",
                 "installed" => "win.installed",
                 "updates" => "win.updates",
+                "updated" | "history" => "win.history",
                 "shortlist" => "win.shortlist",
                 "labs" => "win.labs",
                 _ => return glib::ExitCode::FAILURE,
             };
-            let _ = window.activate_action(name, None);
+            let _ = gtk::prelude::WidgetExt::activate_action(&window, name, None);
+        } else if let Some(arg) = line.arguments().get(1) {
+            let uri = line.create_file_for_arg(arg).uri();
+            let _ = gtk::prelude::WidgetExt::activate_action(
+                &window,
+                "win.open-file",
+                Some(&uri.to_variant()),
+            );
         }
         glib::ExitCode::SUCCESS
     });
@@ -213,6 +241,7 @@ struct Store {
     limit: Cell<usize>,
     data: RefCell<Data>,
     detail: RefCell<Option<details::Detail>>,
+    request: RefCell<Option<String>>,
     activity: activity::Activity,
     monitors: RefCell<Vec<gio::FileMonitor>>,
 }
@@ -305,6 +334,7 @@ impl Store {
             limit: Cell::new(30),
             data: RefCell::default(),
             detail: RefCell::default(),
+            request: RefCell::default(),
             activity,
             monitors: RefCell::default(),
         });
@@ -374,16 +404,36 @@ impl Store {
             "search",
             "refresh",
             "query",
+            "history",
+            "details",
+            "open-file",
         ] {
-            let action =
-                gio::SimpleAction::new(name, (name == "query").then_some(glib::VariantTy::STRING));
+            let action = gio::SimpleAction::new(
+                name,
+                matches!(name, "query" | "details" | "open-file")
+                    .then_some(glib::VariantTy::STRING),
+            );
             let store = self.clone();
             action.connect_activate(move |_, arg| {
+                if name == "history" {
+                    store.history();
+                    return;
+                }
+                if let Some(text) = arg.and_then(|v| v.str()) {
+                    if name == "details" {
+                        store.request_details(text);
+                        return;
+                    } else if name == "open-file" {
+                        store.open_file(text);
+                        return;
+                    }
+                }
                 if name == "refresh" {
                     store.refresh();
                     return;
                 }
                 if matches!(name, "search" | "query") {
+                    store.request.take();
                     store.nav.pop_to_tag("root");
                     store.sidebar.dismiss();
                     if let Some(text) = arg.and_then(|v| v.str()) {
@@ -466,6 +516,9 @@ impl Store {
                 }
                 if page.tag().as_deref() == Some("details") {
                     s.detail.borrow_mut().take();
+                    // Shell or Lumen can request the next app before this
+                    // page finishes sliding out. Release its tag immediately.
+                    page.set_tag(None);
                 }
                 if !s.search.text().is_empty()
                     && s.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("root")
@@ -642,6 +695,7 @@ impl Store {
                 s.spinning();
                 s.catalog_changed();
                 s.render_detail();
+                s.resolve_request();
             }
         });
     }
@@ -698,6 +752,7 @@ impl Store {
                 s.library(false);
                 s.library(true);
                 s.render_detail();
+                s.resolve_request();
             }
         });
     }

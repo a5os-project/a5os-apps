@@ -192,6 +192,53 @@ pub async fn project(task: &gio::Cancellable, source: Source, id: &str) -> Resul
     .map_err(|_| "Couldn’t check the Flatpak build.")?
 }
 
+pub async fn add_repository(
+    cancel: &gio::Cancellable,
+    name: &str,
+    url: &str,
+    key: &str,
+) -> Result<()> {
+    use std::io::Write;
+    let definition = format!("[Flatpak Repo]\nUrl={url}\nGPGKey={key}\n");
+    let (fd, path) =
+        gtk::glib::file_open_tmp(Some("a5os-source-XXXXXX")).map_err(|e| e.to_string())?;
+    let result = async {
+        std::fs::File::from(fd)
+            .write_all(definition.as_bytes())
+            .map_err(|e| e.to_string())?;
+        let args: &[&OsStr] = &[
+            "remote-add".as_ref(),
+            "--user".as_ref(),
+            "--from".as_ref(),
+            "--no-use-for-deps".as_ref(),
+            "--no-authenticator-install".as_ref(),
+            "--no-follow_redirect".as_ref(),
+            name.as_ref(),
+            path.as_os_str(),
+        ];
+        run(cancel, args).await?;
+        let json = run(
+            &gio::Cancellable::new(),
+            &["remotes", "--user", "--columns=name,url,options", "--json"],
+        )
+        .await?;
+        let sources: Vec<Remote> =
+            serde_json::from_str(&json).map_err(|_| "Couldn’t read software sources.")?;
+        if sources.iter().any(|r| {
+            r.name == name
+                && r.url.trim_end_matches('/') == url.trim_end_matches('/')
+                && !r.options.contains("no-gpg-verify")
+        }) {
+            Ok(())
+        } else {
+            Err("Couldn’t verify the new repository.".into())
+        }
+    }
+    .await;
+    let _ = std::fs::remove_file(path);
+    result
+}
+
 pub async fn add_flathub(cancel: &gio::Cancellable) -> Result<()> {
     let definition = "/usr/share/a5os/flathub.flatpakrepo";
     let source = if std::path::Path::new(definition).is_file() {

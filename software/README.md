@@ -18,8 +18,10 @@ over the content.
 | --- | --- | --- |
 | Discover apps | Ctrl+1 | `a5os-software --mode=overview` |
 | Search | Ctrl+F | `a5os-software --search=Krita` |
+| Show app details | | `a5os-software --details=org.kde.krita` |
 | Open or remove an installed app | Ctrl+2 | `a5os-software --mode=installed` |
 | Check for app updates | Ctrl+3 | `a5os-software --mode=updates` |
+| Show Update History | | `a5os-software --mode=updated` |
 | Compare saved apps | Ctrl+4 | `a5os-software --mode=shortlist` |
 | Explore A5OS Labs | Ctrl+5 | `a5os-software --mode=labs` |
 | Focus or toggle the sidebar | F9 | |
@@ -66,6 +68,30 @@ installed apps load. Refresh to retry a network failure. Software
 can show a saved catalog when Flatpak has one. OS packages, firmware,
 standalone runtime updates and custom named system installations are outside
 this app’s scope.
+
+## Desktop links and Flatpak files
+
+Choose **App details in Software** in Lumen or **App Details** in the
+overview. Software looks for an exact match in installed apps and the
+catalog. For other desktop launchers it can show read-only details.
+AppStream links and Flathub's `flatpak+https` app links also open details.
+**Update History** in the main menu shows up to 100 Flatpak changes from
+the last 90 days that your account can read in the system journal.
+
+Opening a file asks you to review the next step. Cancel is the default.
+
+- A stable Flathub `.flatpakref` opens the catalog entry using the configured
+  source. The file cannot supply a new key for Flathub.
+- Local `.flatpak` bundles and other supported HTTPS `.flatpakref` files
+  open an interactive Flatpak install for your account if you choose
+  **Install in Terminal**. Review the transaction there. This requires
+  `xdg-terminal-exec` and a compatible terminal.
+- A Flathub `.flatpakrepo` opens the normal Flathub setup. For other
+  repositories, check the address and trust the publisher before choosing
+  **Add Repository**. Software imports only the HTTPS URL and signing key
+  into a personal source. It disables redirects, authenticator installation
+  and dependency resolution for unrelated apps. Adding a source does not
+  add its whole catalog to Discover.
 
 ## A5OS Labs
 
@@ -140,6 +166,7 @@ cargo build --locked -p a5os-software
 cargo test --locked -p a5os-software
 bash software/tests/transactions.sh
 bash software/tests/repository.sh
+bash software/tests/activation.sh
 bash software/tests/ui.sh
 bash software/tests/wayland.sh
 ```
@@ -149,6 +176,13 @@ with a temporary installation, private bus and local repository. It installs
 a sample app, updates it and removes it, checking files and commit IDs.
 The [repository test](tests/repository.sh) generates a temporary GPG key,
 exports a signed sample repository and installs its app in a private home.
+
+The [activation test](tests/activation.sh) starts a private D-Bus session
+with the two Software services. It checks cold starts, switching between
+app details, history, file associations and user consent with isolated
+Flatpak and terminal fixtures. It needs the UI test tools, GioUnix and
+`update-desktop-database`. Pass the binary and output directory to test a
+staged build.
 
 The [UI runner](tests/ui.sh) needs Xvfb, xauth, xdotool, D-Bus,
 ImageMagick, Python GI with AT-SPI 2, the AT-SPI registry and GLib schema
@@ -173,5 +207,7 @@ argument to test a staged build.
 The application ID is `org.a5os.Software`. The [desktop entry](data/org.a5os.Software.desktop)
 also provides **Shortlist**, **Installed Apps**, **App Updates** and **A5OS Labs** actions. The
 [A5OS package builder](https://github.com/a5os-project/a5os/blob/main/packages/a5os-apps/build-deb)
-stages the binary, desktop entry and [icon](../data/org.a5os.Software.svg)
-once the OS pins an apps revision containing this crate.
+stages the binary, desktop entry, [icon](../data/org.a5os.Software.svg)
+and D-Bus services. Lumen uses the `details` action on `org.a5os.Software`.
+In an A5OS session Software also accepts GNOME Shell's `org.gnome.Software`
+details action when that name is available.

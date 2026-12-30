@@ -10,6 +10,10 @@ home = Path.home()
 assert os.environ["FLATPAK_USER_DIR"] == str(home / "user")
 args = sys.argv[1:]
 command, scope = args[:2]
+if command == "history":
+    assert args[1:] == ["--reverse", "--since=90days", "--columns=time,change,application,installation"]
+    print("2026-12-29 12:34:56\tupdate\torg.example.Recent\tsystem")
+    sys.exit(0)
 assert scope in ("--user", "--system")
 personal = scope == "--user"
 with (home / "calls").open("a") as log:
@@ -45,8 +49,16 @@ elif command == "list":
         item["active_commit"] = item.pop("commit")
     print(json.dumps(rows))
 elif command == "remotes":
-    print(json.dumps([dict(name="flathub", url="https://dl.flathub.org/repo/", options="")]
-                     if personal and not (home / "missing").exists() else []))
+    rows = []
+    if personal and not (home / "missing").exists():
+        rows.append(dict(name="flathub", url="https://dl.flathub.org/repo/", options=""))
+    if personal and (home / "source").exists():
+        rows.append(dict(name=(home / "source").read_text(), url="https://repo.example.invalid/apps/", options="no-use-for-deps"))
+    print(json.dumps(rows))
+elif command == "remote-add" and "--no-use-for-deps" in args:
+    assert personal and args[2:-2] == ["--from", "--no-use-for-deps", "--no-authenticator-install", "--no-follow_redirect"]
+    assert Path(args[-1]).read_text() == "[Flatpak Repo]\nUrl=https://repo.example.invalid/apps/\nGPGKey=YWJj\n"
+    (home / "source").write_text(args[-2])
 elif command == "remote-add":
     assert personal and args[2:4] == ["--from", "flathub"]
     assert args[-1] in ("/usr/share/a5os/flathub.flatpakrepo",

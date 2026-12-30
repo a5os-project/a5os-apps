@@ -92,6 +92,7 @@ impl Sidebar {
             model.append(Some(title), Some(&format!("win.{key}")));
         }
         let tools = gio::Menu::new();
+        tools.append(Some("Update History"), Some("win.history"));
         tools.append(Some("Search Apps and Tools"), Some("win.search"));
         tools.append(Some("Focus Sidebar"), Some("win.sidebar"));
         tools.append(Some("Refresh"), Some("win.refresh"));
@@ -135,6 +136,7 @@ impl Sidebar {
 
 impl Store {
     pub fn navigate(self: &Rc<Self>, index: usize) {
+        self.request.take();
         self.nav.pop_to_tag("root");
         self.sidebar.dismiss();
         self.sidebar

@@ -21,6 +21,11 @@ struct FlatpakJob {
 enum Job {
     Flatpak(Box<FlatpakJob>),
     Tool(Box<Transaction>),
+    Repository {
+        name: String,
+        url: String,
+        key: String,
+    },
 }
 
 impl Job {
@@ -28,6 +33,7 @@ impl Job {
         match self {
             Self::Flatpak(job) => (&job.app.name, job.change),
             Self::Tool(job) => (job.project.name, job.change),
+            Self::Repository { name, .. } => (name, Change::Install),
         }
     }
 }
@@ -191,6 +197,20 @@ impl Store {
         self.reload_project();
     }
 
+    pub fn add_repository(self: &Rc<Self>, name: String, url: String, key: String) {
+        if self
+            .activity
+            .jobs
+            .borrow()
+            .iter()
+            .any(|job| matches!(job, Job::Repository {name: queued, ..} if *queued == name))
+        {
+            self.toast("This repository is already queued.");
+            return;
+        }
+        self.enqueue(Job::Repository { name, url, key });
+    }
+
     fn enqueue(self: &Rc<Self>, job: Job) {
         self.activity.jobs.borrow_mut().push_back(job);
         self.activity.count();
@@ -218,6 +238,9 @@ impl Store {
             let (name, change) = job.title();
             let result = match &job {
                 Job::Tool(job) => job.run(&task).await,
+                Job::Repository { name, url, key } => {
+                    flatpak::add_repository(&task, name, url, key).await
+                }
                 Job::Flatpak(job) => {
                     let result =
                         flatpak::change(&task, job.change, &job.app, job.local.as_ref()).await;
@@ -279,7 +302,9 @@ impl Store {
             {
                 s.load_updates();
             }
-            if result.is_ok() {
+            if result.is_ok() && matches!(job, Job::Repository { .. }) {
+                s.toast("Repository added for your account.");
+            } else if result.is_ok() {
                 s.toast(&format!(
                     "{} {}",
                     name,
