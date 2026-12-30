@@ -10,7 +10,15 @@ Press **Super+Ctrl+Space** or run `a5os-settings wallpaper` to open the
 [standalone wallpaper picker](https://raw.githubusercontent.com/a5os-project/a5os/main/artwork/previews/wallpaper.png)
 (`org.a5os.Wallpaper`). Scroll, press an arrow key or click a side card
 to bring it to the center. Hold **Space** while browsing to see the picture
-on its own. Type to filter the six Day and Dusk pictures by name.
+on its own. Type to filter the Day and Dusk pictures and the live
+wallpapers by name.
+
+The **Live** cards show the A5 logo on a moving background. The picker finds
+them in `a5os/live` below the system data directories and draws the same GLSL
+files as GNOME Shell, so the preview matches the desktop. The bar below the
+cards sets the colors, speed and logo. **Tab** moves there and the arrow keys
+then change the options. Nothing changes on the desktop before **Enter**.
+Without the desktop package or OpenGL the picker shows pictures only.
 
 **Enter** or a click on the center card keeps the picture for the active
 style. **Esc** cancels. **Shift+Enter** applies the matching day and dusk
@@ -21,7 +29,7 @@ displays. **Ctrl+O** opens a local JPEG, PNG or WebP up to 64 MiB and
 64 megapixels. Leave the file in place for future logins.
 
 At sign-in, `a5os-wallpaper.service` starts the picker without opening a
-window. It waits on the session bus and keeps the six built-in covers
+window. It waits on the session bus and keeps the built-in covers
 and the current built-in background in temporary files on the user’s
 cache filesystem. The picker maps the pixels while open and releases
 them when closed. The files have no names and disappear when the service

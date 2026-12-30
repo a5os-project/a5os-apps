@@ -1,6 +1,8 @@
 //! A standalone, keyboard-first window. Browsing changes only the preview.
 use super::artwork::Artwork;
+use super::controls;
 use super::coverflow::Carousel;
+use super::live::{self, Catalog, Live, Look};
 use super::*;
 use crate::widgets::error;
 use std::rc::Rc;
@@ -76,7 +78,33 @@ impl Item {
     }
 }
 
+/// The live wallpaper, when the desktop package has one.
+pub(super) struct Motion {
+    pub(super) catalog: Rc<Catalog>,
+    pub(super) prefs: gio::Settings,
+    view: Live,
+    card: gtk::WidgetPaintable,
+}
+
+impl Motion {
+    fn new() -> Option<Self> {
+        let prefs = live::settings()?;
+        let catalog = Rc::new(Catalog::load()?);
+        prefs.delay();
+        let view = Live::new(catalog.clone());
+        let card = gtk::WidgetPaintable::new(Some(&view));
+        Some(Self {
+            catalog,
+            prefs,
+            view,
+            card,
+        })
+    }
+}
+
 pub(super) struct Picker {
+    pub(super) motion: Option<Motion>,
+    bar: RefCell<Option<(gtk::Widget, gtk::DrawingArea)>>,
     cache: Rc<Artwork>,
     draft: gio::Settings,
     pub(super) items: RefCell<Vec<Item>>,
@@ -92,7 +120,7 @@ pub(super) struct Picker {
     keep: gtk::Button,
     target: gtk::DropDown,
     wide: Cell<bool>,
-    choosing: Cell<bool>,
+    pub(super) choosing: Cell<bool>,
     opening: Cell<bool>,
     loading: Cell<bool>,
     reload: Cell<bool>,
@@ -103,8 +131,15 @@ impl Picker {
         let draft = gio::Settings::new(SCHEMA);
         draft.delay();
         let current = draft.string(if dark { DARK } else { LIGHT });
-        let selected = builtin(&current).map(|(i, dusk)| i * 2 + usize::from(dusk));
+        let motion = Motion::new();
+        let selected = motion
+            .as_ref()
+            .and_then(|motion| motion.catalog.selected(&motion.prefs))
+            .map(|index| PICTURES + index)
+            .or_else(|| builtin(&current).map(|(i, dusk)| i * 2 + usize::from(dusk)));
         let picker = Rc::new(Picker {
+            motion,
+            bar: RefCell::default(),
             cache,
             draft,
             flow: glib::Object::new(),
@@ -154,7 +189,25 @@ impl Picker {
                 ));
             }
         }
-        picker.visible.replace((0..SCENES.len() * 2).collect());
+        if let Some(motion) = &picker.motion {
+            for (index, background) in motion.catalog.backgrounds.iter().enumerate() {
+                let still = motion.catalog.still(index);
+                picker.items.borrow_mut().push(Item::new(
+                    format!("{} Live", background.title),
+                    gio::File::for_path(still).uri().to_string(),
+                ));
+            }
+            let bar = controls::bar(&picker, motion);
+            bar.0.set_visible(false);
+            picker.covers.add_overlay(&bar.0);
+            picker.bar.replace(Some(bar));
+            motion.card.connect_invalidate_contents(glib::clone!(
+                #[weak(rename_to = flow)]
+                picker.flow,
+                move |_| flow.queue_draw()
+            ));
+        }
+        picker.visible.replace((0..picker.built_in()).collect());
         picker.flow.attach(&picker);
         picker
     }
@@ -163,7 +216,59 @@ impl Picker {
         self.index.get()
     }
 
+    /// Pictures and live backgrounds come first. A personal file follows them.
+    fn built_in(&self) -> usize {
+        PICTURES
+            + self
+                .motion
+                .as_ref()
+                .map_or(0, |motion| motion.catalog.backgrounds.len())
+    }
+
+    /// Position in the live catalog, for the item of a live background.
+    pub(super) fn animated(&self, item: usize) -> Option<usize> {
+        (PICTURES..self.built_in())
+            .contains(&item)
+            .then(|| item - PICTURES)
+    }
+
+    pub(super) fn moving(&self, item: usize) -> Option<gdk::Paintable> {
+        let motion = self.motion.as_ref()?;
+        (self.selected() == Some(item) && self.animated(item).is_some() && motion.view.is_drawn())
+            .then(|| motion.card.clone().upcast())
+    }
+
+    pub(super) fn window(&self) -> Option<gtk::Window> {
+        self.flow.root().and_downcast()
+    }
+
+    pub(super) fn look(&self) -> Option<Look> {
+        let motion = self.motion.as_ref()?;
+        let index = self.selected().and_then(|item| self.animated(item))?;
+        Some(Look {
+            colors: motion.catalog.colors(&motion.prefs, index),
+            speed: motion.prefs.double("speed"),
+            mark: motion
+                .prefs
+                .boolean("show-mark")
+                .then(|| motion.prefs.double("mark-size")),
+        })
+    }
+
+    /// Show the selected live background with the current options.
+    pub(super) fn play(&self) {
+        let Some(motion) = &self.motion else { return };
+        let index = self.selected().and_then(|item| self.animated(item));
+        motion.view.show_scene(index.zip(self.look()));
+        if let Some((bar, original)) = self.bar.borrow().as_ref() {
+            original.queue_draw();
+            bar.set_visible(index.is_some());
+        }
+    }
+
     fn show_selection(self: &Rc<Self>) {
+        self.play();
+        let animated = self.selected().and_then(|item| self.animated(item));
         let items = self.items.borrow();
         let selected = self.selected().and_then(|i| items.get(i));
         let image = selected.and_then(|item| item.texture.borrow().clone());
@@ -219,15 +324,20 @@ impl Picker {
             }
         }
         let pair = self.target.selected() == 2;
+        self.target.set_sensitive(animated.is_none());
         let allowed = match self.target.selected() {
+            _ if animated.is_some() => self.motion.as_ref().is_some_and(|motion| {
+                motion.prefs.is_writable("enabled") && motion.prefs.is_writable("scene")
+            }),
             0 => self.draft.is_writable(LIGHT),
             1 => self.draft.is_writable(DARK),
             _ => self.draft.is_writable(LIGHT) && self.draft.is_writable(DARK),
         };
         let ready = !pair
+            || animated.is_some()
             || self
                 .selected()
-                .is_some_and(|i| i < SCENES.len() * 2 && items[i ^ 1].texture.borrow().is_some());
+                .is_some_and(|i| i < PICTURES && items[i ^ 1].texture.borrow().is_some());
         self.keep.set_sensitive(allowed && ready && image.is_some());
         self.keep.set_tooltip_text(if !allowed {
             Some("This wallpaper is managed by your administrator")
@@ -327,9 +437,18 @@ impl Picker {
             return;
         }
         let Some(i) = self.selected() else { return };
+        if let Some(motion) = &self.motion
+            && let Err(e) = self.keep_motion(motion, self.animated(i))
+        {
+            motion.prefs.revert();
+            error(&self.flow, "Could not set wallpaper", &e.to_string());
+            return;
+        }
         let items = self.items.borrow();
         let target = self.target.selected();
-        let result = if target == 2 {
+        let result = if self.animated(i).is_some() {
+            Ok(())
+        } else if target == 2 {
             let day = i - i % 2;
             self.set_picture(LIGHT, &items[day])
                 .and_then(|_| self.set_picture(DARK, &items[day + 1]))
@@ -344,7 +463,7 @@ impl Picker {
         self.draft.apply();
         // Preserve the full image for the next opening. Never promote the
         // small cover if Enter arrived before the native decode finished.
-        if i < SCENES.len() * 2
+        if i < PICTURES
             && let Some(path) = self.background.borrow().as_ref()
             && let Some(image) = self.preview.paintable().and_downcast::<gdk::Texture>()
             && items[i].texture.borrow().as_ref() != Some(&image)
@@ -355,12 +474,34 @@ impl Picker {
             window.close();
         }
     }
+
+    // The pictures of both styles stay chosen underneath a live wallpaper.
+    // They return with the lock screen or as soon as someone picks a picture.
+    fn keep_motion(&self, motion: &Motion, index: Option<usize>) -> Result<(), glib::BoolError> {
+        if let Some(index) = index {
+            motion
+                .prefs
+                .set_string("scene", &motion.catalog.backgrounds[index].id)?;
+        } else {
+            motion.prefs.revert();
+        }
+        if motion.prefs.boolean("enabled") != index.is_some() {
+            motion.prefs.set_boolean("enabled", index.is_some())?;
+        }
+        motion.prefs.apply();
+        Ok(())
+    }
 }
 
 impl Picker {
     fn load_covers(self: &Rc<Self>) {
         let wide = self.wide.get() && self.draft.string(FIT) == "zoom";
-        let covers = self.cache.covers(wide);
+        let stills = self.motion.as_ref().map_or_else(Vec::new, |motion| {
+            (0..motion.catalog.backgrounds.len())
+                .map(|index| motion.catalog.still(index))
+                .collect()
+        });
+        let covers = self.cache.covers(wide, stills);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -410,7 +551,7 @@ impl Picker {
         if texture.is_some() {
             item.set_texture(texture);
         }
-        let index = SCENES.len() * 2;
+        let index = self.built_in();
         self.items.borrow_mut().truncate(index);
         self.items.borrow_mut().push(item);
         self.index.set(Some(index));
@@ -532,6 +673,9 @@ fn open(app: &adw::Application, cache: Rc<Artwork>) {
     let picker = Picker::new(dark, ultrawide(&display), cache);
     let content = gtk::Overlay::new();
     content.add_overlay(&picker.preview);
+    if let Some(motion) = &picker.motion {
+        content.add_overlay(&motion.view);
+    }
     picker.covers.set_child(Some(&picker.flow));
     picker.covers.add_overlay(&picker.status);
     picker.covers.connect_get_child_position(glib::clone!(
@@ -759,6 +903,15 @@ fn connect(
             if window.visible_dialog().is_some() || menu.is_visible() || picker.choosing.get() {
                 return glib::Propagation::Proceed;
             }
+            // The options below the cards use the arrow keys themselves.
+            let options = picker.bar.borrow();
+            let focus = gtk::prelude::GtkWindowExt::focus(&window);
+            if key != Key::Escape
+                && let (Some(options), Some(focus)) = (options.as_ref().map(|(bar, _)| bar), focus)
+                && focus.is_ancestor(options)
+            {
+                return glib::Propagation::Proceed;
+            }
             match key {
                 Key::Escape => window.close(),
                 Key::space if picker.search.text().is_empty() && mods.is_empty() => {
@@ -766,7 +919,7 @@ fn connect(
                 }
                 Key::Return | Key::KP_Enter => {
                     if mods.contains(gdk::ModifierType::SHIFT_MASK)
-                        && picker.selected().is_some_and(|i| i < SCENES.len() * 2)
+                        && picker.selected().is_some_and(|i| i < PICTURES)
                     {
                         picker.target.set_selected(2);
                     }
@@ -829,6 +982,9 @@ fn connect(
         picker,
         move |_| {
             picker.draft.revert();
+            if let Some(motion) = &picker.motion {
+                motion.prefs.revert();
+            }
             glib::Propagation::Proceed
         }
     ));
@@ -837,9 +993,14 @@ fn connect(
 impl Picker {
     fn load_current(self: &Rc<Self>, dark: bool) {
         let current = self.draft.string(if dark { DARK } else { LIGHT });
+        let chosen = self.selected();
         if builtin(&current).is_none() && !current.is_empty() {
             let file = gio::File::for_uri(&current);
             self.add_file(&file, None);
+            if chosen.is_some_and(|item| self.animated(item).is_some()) {
+                self.index.set(chosen);
+                self.show_selection();
+            }
             glib::spawn_future_local(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
@@ -910,7 +1071,7 @@ pub(super) fn test_selection() {
         item.set_texture(Some(&image));
     }
     fit.set_selected(0);
-    for item in picker.items.borrow().iter() {
+    for item in picker.items.borrow().iter().take(PICTURES) {
         item.native_wide.set(true);
         picker.set_picture(DARK, item).unwrap();
         assert_eq!(picker.draft.string(DARK), item.uri.replace(ROOT, WIDE));
@@ -920,9 +1081,9 @@ pub(super) fn test_selection() {
     picker.draft.revert();
     picker.search.set_text("dusk");
     picker.filter();
-    for index in [5, 1, 3] {
+    for scene in 2..SCENES.len() + 2 {
         picker.step(1);
-        assert_eq!(picker.selected(), Some(index));
+        assert_eq!(picker.selected(), Some(scene % SCENES.len() * 2 + 1));
     }
     picker.search.set_text("missing");
     picker.filter();
@@ -931,7 +1092,12 @@ pub(super) fn test_selection() {
     picker.search.set_text("");
     picker.filter();
     picker.step(-1);
+    assert_eq!(picker.selected(), Some(picker.built_in() - 1));
+    picker.search.set_text("beacon dusk");
+    picker.filter();
     assert_eq!(picker.selected(), Some(5));
+    picker.search.set_text("");
+    picker.filter();
     fit.set_selected(0);
     picker.draft.revert();
     assert_eq!(fit.selected(), 2);
@@ -958,7 +1124,89 @@ pub(super) fn test_selection() {
     picker.show_selection();
     picker.keep();
     assert_eq!(prefs.string(LIGHT), "file:///tmp/sample.png");
-    assert_eq!(prefs.string(DARK), uri(SCENES[2].dusk));
+    let dusk = uri(SCENES[SCENES.len() - 1].dusk);
+    assert_eq!(prefs.string(DARK), dusk);
+
+    test_motion(&image, &prefs, &dusk);
+}
+
+#[cfg(test)]
+fn test_motion(image: &gdk::Texture, prefs: &gio::Settings, dusk: &str) {
+    let open = || {
+        let picker = Picker::new(true, false, Rc::default());
+        for item in picker.items.borrow().iter() {
+            item.set_texture(Some(image));
+        }
+        picker.show_selection();
+        picker
+    };
+    let shown = |picker: &Picker| picker.bar.borrow().as_ref().unwrap().0.get_visible();
+    let saved = live::settings().unwrap();
+    let picker = open();
+    let draft = picker.motion.as_ref().unwrap().prefs.clone();
+    assert!(!shown(&picker) && picker.target.is_sensitive());
+
+    // Browsing and changing options stay in the draft until Keep.
+    picker.search.set_text("silk live");
+    picker.filter();
+    let silk = picker.selected().unwrap();
+    assert_eq!(picker.animated(silk), Some(1));
+    assert!(shown(&picker) && !picker.target.is_sensitive() && picker.keep.is_sensitive());
+    draft.set_string("palette", "rose").unwrap();
+    draft.set_double("speed", 2.).unwrap();
+    assert_eq!(picker.look().unwrap().speed, 2.);
+    assert_eq!(saved.string("palette"), "scene");
+    picker.keep();
+    assert!(saved.boolean("enabled"));
+    assert_eq!(
+        (
+            saved.string("scene").as_str(),
+            saved.string("palette").as_str()
+        ),
+        ("silk", "rose")
+    );
+    assert_eq!(
+        prefs.string(DARK),
+        dusk,
+        "the picture stays for the lock screen"
+    );
+
+    // It opens on the live wallpaper. A custom set starts from its colors.
+    let picker = open();
+    assert_eq!(picker.selected(), Some(silk));
+    let draft = picker.motion.as_ref().unwrap().prefs.clone();
+    let rose = picker.look().unwrap().colors;
+    draft.set_boolean("show-mark", false).unwrap();
+    assert!(picker.look().unwrap().mark.is_none());
+    let sets = picker
+        .bar
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .0
+        .first_child()
+        .unwrap();
+    let last = sets.first_child().unwrap().last_child().unwrap();
+    last.downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
+    assert_eq!(draft.string("palette"), "custom");
+    assert_eq!(
+        picker.look().unwrap().colors.each_ref().map(live::hex),
+        rose.each_ref().map(live::hex)
+    );
+    draft.revert();
+    assert_eq!(saved.string("palette"), "rose");
+
+    // Choosing any picture turns the live wallpaper off again.
+    picker.search.set_text("cobalt dusk");
+    picker.filter();
+    assert!(!shown(&picker) && picker.look().is_none());
+    picker.target.set_selected(1);
+    picker.keep();
+    assert!(!saved.boolean("enabled"));
+    assert_eq!(saved.string("scene"), "silk");
+    assert_eq!(builtin(&prefs.string(DARK)), Some((3, true)));
 }
 
 #[cfg(test)]

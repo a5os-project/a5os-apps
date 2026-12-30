@@ -6,5 +6,5 @@ Exec=a5os-settings wallpaper
 Icon=preferences-desktop-wallpaper
 Terminal=false
 Categories=Settings;DesktopSettings;GTK;
-Keywords=Background;Horizon;Ascent;Beacon;Day;Dusk;
+Keywords=Background;Live;Animated;Horizon;Ascent;Beacon;Cobalt;Terrace;Inlay;Veil;Stream;Bokeh;Cubes;Comet;Day;Dusk;
 StartupNotify=true

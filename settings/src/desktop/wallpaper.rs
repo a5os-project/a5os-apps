@@ -9,7 +9,9 @@ use std::{
 };
 
 mod artwork;
+mod controls;
 mod coverflow;
+mod live;
 mod picker;
 pub(crate) use picker::run;
 
@@ -72,7 +74,48 @@ const SCENES: &[Scene] = &[
         day: "/usr/share/backgrounds/a5os/horizon-beacon-day.jpg",
         dusk: "/usr/share/backgrounds/a5os/horizon-beacon-dusk.jpg",
     },
+    Scene {
+        name: "Cobalt",
+        day: "/usr/share/backgrounds/a5os/horizon-cobalt-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-cobalt-dusk.jpg",
+    },
+    Scene {
+        name: "Terrace",
+        day: "/usr/share/backgrounds/a5os/horizon-terrace-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-terrace-dusk.jpg",
+    },
+    Scene {
+        name: "Inlay",
+        day: "/usr/share/backgrounds/a5os/horizon-inlay-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-inlay-dusk.jpg",
+    },
+    Scene {
+        name: "Veil",
+        day: "/usr/share/backgrounds/a5os/horizon-veil-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-veil-dusk.jpg",
+    },
+    Scene {
+        name: "Stream",
+        day: "/usr/share/backgrounds/a5os/horizon-stream-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-stream-dusk.jpg",
+    },
+    Scene {
+        name: "Bokeh",
+        day: "/usr/share/backgrounds/a5os/horizon-bokeh-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-bokeh-dusk.jpg",
+    },
+    Scene {
+        name: "Cubes",
+        day: "/usr/share/backgrounds/a5os/horizon-cubes-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-cubes-dusk.jpg",
+    },
+    Scene {
+        name: "Comet",
+        day: "/usr/share/backgrounds/a5os/horizon-comet-day.jpg",
+        dusk: "/usr/share/backgrounds/a5os/horizon-comet-dusk.jpg",
+    },
 ];
+const PICTURES: usize = SCENES.len() * 2;
 
 impl Scene {
     fn path(&self, dusk: bool) -> &'static str {
@@ -98,15 +141,15 @@ fn builtin(uri: &str) -> Option<(usize, bool)> {
 }
 
 // Share only the small preview textures for the Appearance style cards.
-async fn artwork(path: &'static str) -> Option<gdk::Texture> {
+async fn artwork(path: &str) -> Option<gdk::Texture> {
     thread_local! {
-        static CACHE: RefCell<HashMap<&'static str, glib::WeakRef<gdk::Texture>>> = RefCell::default();
+        static CACHE: RefCell<HashMap<String, glib::WeakRef<gdk::Texture>>> = RefCell::default();
     }
     if let Some(texture) = CACHE.with_borrow(|cache| cache.get(path)?.upgrade()) {
         return Some(texture);
     }
-    let texture = decode(&gio::File::for_path(path), 640, 360).await?;
-    CACHE.with_borrow_mut(|cache| cache.insert(path, texture.downgrade()));
+    let texture = decode(&gio::File::for_uri(path), 640, 360).await?;
+    CACHE.with_borrow_mut(|cache| cache.insert(path.to_owned(), texture.downgrade()));
     Some(texture)
 }
 
@@ -116,20 +159,26 @@ pub(super) fn style_preview(picture: &gtk::Picture, fallback: &'static str) {
         .and_then(|source| source.lookup(SCHEMA, true))
         .filter(|schema| schema.has_key(key))
         .map(|schema| gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None));
+    let animated = live::settings();
+    let source = animated.clone();
     let selected = move |prefs: Option<&gio::Settings>| {
-        prefs
-            .and_then(|prefs| builtin(&prefs.string(key)))
-            .map(|(index, dusk)| SCENES[index].path(dusk))
-            .unwrap_or(fallback)
+        // A live wallpaper covers the pictures of both styles.
+        live::current_still(source.as_ref()).unwrap_or_else(|| {
+            let picture = prefs
+                .and_then(|prefs| builtin(&prefs.string(key)))
+                .map(|(index, dusk)| SCENES[index].path(dusk));
+            uri(picture.unwrap_or(fallback))
+        })
     };
     let picture_ref = picture.downgrade();
     let update = move |prefs: Option<&gio::Settings>| {
         let path = selected(prefs);
         let picture = picture_ref.clone();
         let prefs = prefs.cloned();
+        let selected = selected.clone();
         glib::spawn_future_local(async move {
-            let texture = match artwork(path).await {
-                None if path != fallback => artwork(fallback).await,
+            let texture = match artwork(&path).await {
+                None if path != uri(fallback) => artwork(&uri(fallback)).await,
                 texture => texture,
             };
             // A new selection may have arrived while the file decoded.
@@ -141,15 +190,26 @@ pub(super) fn style_preview(picture: &gtk::Picture, fallback: &'static str) {
         });
     };
     update(prefs.as_ref());
-    if let Some(prefs) = prefs {
-        let id = prefs.connect_changed(Some(key), move |prefs, _| update(Some(prefs)));
-        let subscription = Cell::new(Some((prefs, id)));
-        picture.connect_destroy(move |_| {
-            if let Some((prefs, id)) = subscription.take() {
-                prefs.disconnect(id);
+    let mut watched = Vec::new();
+    if let Some(animated) = animated {
+        let (prefs, update) = (prefs.clone(), update.clone());
+        let id = animated.connect_changed(None, move |_, key| {
+            if matches!(key, "enabled" | "scene") {
+                update(prefs.as_ref());
             }
         });
+        watched.push((animated, id));
     }
+    if let Some(prefs) = prefs {
+        let id = prefs.connect_changed(Some(key), move |prefs, _| update(Some(prefs)));
+        watched.push((prefs, id));
+    }
+    let subscription = RefCell::new(watched);
+    picture.connect_destroy(move |_| {
+        for (prefs, id) in subscription.take() {
+            prefs.disconnect(id);
+        }
+    });
 }
 
 fn uri(path: &str) -> String {
@@ -213,6 +273,7 @@ pub(super) fn test_picker() {
     std::fs::remove_file(path).unwrap();
 
     artwork::test_cache(&scaled);
+    live::test_live();
     picker::test_selection();
 }
 
@@ -221,7 +282,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_resolutions_refer_to_the_same_six_pictures() {
+    fn both_resolutions_refer_to_the_same_pictures() {
         for (index, scene) in SCENES.iter().enumerate() {
             for dusk in [false, true] {
                 let uri = uri(scene.path(dusk));

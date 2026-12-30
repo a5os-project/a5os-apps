@@ -29,3 +29,24 @@ window.wallpaper-launcher {
   box-shadow: 0 4px 18px rgba(0,0,0,.24);
 }
 .wallpaper-launcher entry.query image { color: var(--accent-color); margin-right: 10px; }
+.wallpaper-launcher .live-bar {
+  background: rgba(23,23,31,.86);
+  color: #f7f7fa;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 22px;
+  padding: 9px 18px;
+}
+.wallpaper-launcher .live-bar button.set {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px;
+  background: none;
+  border: 2px solid transparent;
+}
+.wallpaper-launcher .live-bar button.set:hover { border-color: rgba(255,255,255,.35); }
+.wallpaper-launcher .live-bar button.set:checked { border-color: #f7f7fa; }
+.wallpaper-launcher .live-bar button.set:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.wallpaper-launcher .live-bar .swatch { border-radius: 999px; }
+.wallpaper-launcher .live-bar .swatch.own {
+  background: conic-gradient(from 210deg, #5b8cff, #d062f0, #ff6a8a, #ffc94a, #3fd0a0, #5b8cff);
+}

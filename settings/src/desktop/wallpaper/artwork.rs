@@ -4,10 +4,15 @@ use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 type Covers = Vec<(Option<gdk::Texture>, bool)>;
+
+// Large enough for the center card on most displays. More than thirty cards
+// share the strip, so their size decides what an open picker needs.
+const COVER: i32 = 540;
 
 // Private, unlinked files live only as long as this instance. The kernel
 // can evict their clean pages without swapping out the desktop. No personal
@@ -125,7 +130,7 @@ impl Artwork {
         let prefs = gio::Settings::new(SCHEMA);
         let wide = ultrawide(&gdk::Display::default().unwrap()) && prefs.string(FIT) == "zoom";
         let current = prefs.string(if dark_style() { DARK } else { LIGHT });
-        let covers = self.covers(wide);
+        let covers = self.covers(wide, live::Catalog::stills());
         let cache = self.clone();
         glib::spawn_future_local(async move {
             let covers = covers.await;
@@ -196,25 +201,28 @@ impl Artwork {
 
     // Only use paths from the packaged catalog here. Their format and size
     // are validated at build time. Personal files always go through decode().
-    fn cover(path: &'static str, wide: bool) -> (Option<gdk::Texture>, bool) {
-        let scaled = |file: &str| {
-            Pixbuf::from_file_at_scale(file, 1440, 900, true)
+    fn cover(path: &Path, wide: bool) -> (Option<gdk::Texture>, bool) {
+        let scaled = |file: &Path| {
+            Pixbuf::from_file_at_scale(file, COVER * 4, COVER, true)
                 .ok()
                 .map(|p| texture(&p))
         };
-        if wide && let Some(image) = scaled(&path.replace(ROOT, WIDE)) {
+        let Ok(name) = path.strip_prefix(ROOT) else {
+            return (scaled(path), false);
+        };
+        if wide && let Some(image) = scaled(&Path::new(WIDE).join(name)) {
             return (Some(image), true);
         }
-        let small = path.replace(ROOT, &format!("{ROOT}/720"));
-        (
-            gdk::Texture::from_filename(small)
-                .ok()
-                .or_else(|| scaled(path)),
-            false,
-        )
+        let small = Path::new(ROOT).join("720").join(name);
+        (scaled(&small).or_else(|| scaled(path)), false)
     }
 
-    pub(super) fn covers(self: &Rc<Self>, wide: bool) -> impl Future<Output = Covers> + use<> {
+    /// The pictures of every scene followed by the stills of the live backgrounds.
+    pub(super) fn covers(
+        self: &Rc<Self>,
+        wide: bool,
+        stills: Vec<PathBuf>,
+    ) -> impl Future<Output = Covers> + use<> {
         let cache = self.clone();
         let cached = self
             .covers
@@ -224,26 +232,26 @@ impl Artwork {
             .map(|(_, images)| images.clone());
         let jobs: Vec<_> = SCENES
             .iter()
+            .flat_map(|scene| [scene.day, scene.dusk])
+            .map(PathBuf::from)
+            .chain(stills)
             .enumerate()
-            .map(|(i, scene)| {
-                let pair = cached
-                    .as_ref()
-                    .map(|images| [images[i * 2].clone(), images[i * 2 + 1].clone()]);
+            .map(|(i, path)| {
+                let saved = cached.as_ref().and_then(|images| images.get(i).cloned());
                 gio::spawn_blocking(move || {
-                    if let Some(pair) = pair {
-                        let images = pair.map(|(pixels, native)| (pixels.load(), native));
-                        if images.iter().all(|(item, _)| item.is_some()) {
-                            return images;
-                        }
+                    if let Some((pixels, native)) = saved
+                        && let Some(image) = pixels.load()
+                    {
+                        return (Some(image), native);
                     }
-                    [Self::cover(scene.day, wide), Self::cover(scene.dusk, wide)]
+                    Self::cover(&path, wide)
                 })
             })
             .collect();
         async move {
-            let mut covers = Vec::with_capacity(SCENES.len() * 2);
+            let mut covers = Vec::with_capacity(jobs.len());
             for job in jobs {
-                covers.extend(job.await.unwrap_or_default());
+                covers.push(job.await.unwrap_or_default());
             }
             if cache.prepared.get() && cached.is_none() {
                 let images = covers.clone();
