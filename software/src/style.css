@@ -1,0 +1,174 @@
+/* Flow boxes provide responsive columns. Only project cards draw themselves. */
+window.software flowbox.tiles > flowboxchild {
+    padding: 0;
+    background: none;
+}
+window.software flowbox.tiles > flowboxchild.project {
+    background-color: var(--a5os-surface);
+}
+window.software flowbox.tiles > flowboxchild.project:hover,
+window.software button.guide-link:hover {
+    background-color: color-mix(in srgb, var(--a5os-surface) 95%, var(--card-fg-color));
+}
+window.software flowbox.tiles > flowboxchild.project:active,
+window.software button.guide-link:active {
+    background-color: color-mix(in srgb, var(--a5os-surface) 88%, var(--card-fg-color));
+}
+window.software flowbox.tiles > flowboxchild.project:focus-visible {
+    outline: 2px solid var(--a5os-focus);
+    outline-offset: -2px;
+}
+window.software .project-label {
+    padding: var(--a5os-space-md) var(--a5os-space-lg);
+}
+
+/* Each project keeps its own color, like an app icon. The tint deepens from
+   the first step to the last and mixes with the current surface. */
+window.software .scene {
+    padding: var(--a5os-space-md) 0;
+    background-color: color-mix(in srgb, var(--scene-tone) 16%, var(--a5os-surface));
+}
+window.software .scene.shape {
+    background-color: color-mix(in srgb, var(--scene-tone) 26%, var(--a5os-surface));
+}
+window.software .scene.finish {
+    background-color: color-mix(in srgb, var(--scene-tone) 38%, var(--a5os-surface));
+}
+window.software .scene.poster { --scene-tone: #ff9566; }
+window.software .scene.sound { --scene-tone: #8078d8; }
+window.software .scene.film { --scene-tone: #308c88; }
+
+window.software button.guide-link {
+    padding: var(--a5os-space-sm) var(--a5os-space-md) var(--a5os-space-sm) var(--a5os-space-sm);
+}
+window.software button.guide-link .storyboard {
+    border-radius: var(--a5os-radius-control);
+}
+window.software button.guide-link .scene {
+    padding: 6px;
+}
+window.software button .a5os-muted {
+    font-weight: normal;
+}
+
+window.software .steps {
+    padding: 0 var(--a5os-space-lg);
+}
+window.software .step {
+    padding: var(--a5os-space-lg) 0;
+}
+window.software .step > .scene {
+    padding: var(--a5os-space-lg);
+    border-radius: var(--a5os-radius-control);
+}
+window.software .step-app {
+    margin-top: var(--a5os-space-sm);
+    padding: var(--a5os-space-xs);
+    border-radius: var(--a5os-radius-control);
+    background-color: alpha(currentColor, .045);
+}
+window.software .step-app > button.flat:first-child {
+    padding: var(--a5os-space-xs) var(--a5os-space-sm);
+}
+
+/* The same rows and section gaps as Settings. */
+window.software .a5os-sidebar .navigation-sidebar > row {
+    min-height: 32px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: var(--a5os-radius-control);
+}
+window.software .a5os-sidebar .navigation-sidebar > row.section-start {
+    margin-top: var(--a5os-space-md);
+}
+window.software .numeric {
+    font-variant-numeric: tabular-nums;
+}
+@media not (prefers-contrast: more) {
+    window.software .a5os-sidebar .navigation-sidebar > row:not(:selected) image {
+        color: var(--a5os-secondary);
+    }
+}
+@media (prefers-contrast: more) {
+    window.software .scene,
+    window.software .scene.shape,
+    window.software .scene.finish {
+        background: none;
+    }
+    window.software .step-app {
+        background: none;
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+}
+
+/* Labs uses the same tinted frames for its introduction and topics. */
+window.software .labs { --scene-tone: #d8607a; }
+window.software .productivity { --scene-tone: #d99a35; }
+window.software .development { --scene-tone: #6680be; }
+window.software .media { --scene-tone: #8078d8; }
+window.software .ai { --scene-tone: #308c88; }
+window.software .utilities { --scene-tone: #d97b55; }
+window.software .lab-intro {
+    padding: 0;
+}
+window.software .scene.labs,
+window.software .scene.productivity,
+window.software .scene.development,
+window.software .scene.media,
+window.software .scene.ai,
+window.software .scene.utilities {
+    padding: var(--a5os-space-md);
+}
+window.software .lab-art {
+    border-radius: 24%;
+    background-color: color-mix(in srgb, var(--scene-tone) 26%, var(--a5os-surface));
+}
+window.software .lab-row {
+    padding: var(--a5os-space-sm) var(--a5os-space-md);
+}
+window.software .lab-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 99px;
+    background-color: currentColor;
+}
+window.software .lab-dot.rust { background-color: #e07a3f; }
+window.software .lab-dot.blood { background-color: #c92f57; }
+
+/* The segmented control from Settings, for libadwaita before 1.7. */
+window.software .lab-filter {
+    padding: 3px;
+    border-radius: 9px;
+    background-color: alpha(currentColor, .1);
+}
+window.software .lab-filter > button {
+    min-height: 28px;
+    padding: 0 var(--a5os-space-lg);
+    border-radius: 6px;
+    background: none;
+    box-shadow: none;
+}
+window.software .lab-filter > button:hover:not(:checked) {
+    background-color: alpha(currentColor, .07);
+}
+window.software .lab-filter > button:checked {
+    background-color: var(--active-toggle-bg-color, var(--a5os-surface));
+    color: var(--active-toggle-fg-color, var(--window-fg-color));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .15);
+}
+@media (prefers-contrast: more) {
+    window.software .lab-art {
+        background: none;
+    }
+    window.software .lab-dot,
+    window.software .lab-dot.rust,
+    window.software .lab-dot.blood {
+        background-color: currentColor;
+    }
+    window.software .lab-filter {
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+    window.software .lab-filter > button:checked {
+        box-shadow: inset 0 0 0 2px currentColor;
+    }
+}

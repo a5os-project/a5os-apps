@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""Media and release fixtures. Never contacts a server."""
+import os
+from pathlib import Path
+import sys
+
+home = Path.home()
+assert os.environ["FLATPAK_USER_DIR"] == str(home / "user")
+args = sys.argv[1:]
+if args[-1].startswith("https://api.github.com/repos/"):
+    assert args[-1].endswith("/releases/latest")
+    (home / "release-request").touch()
+    if (home / "no-github").exists():
+        sys.exit(22)
+    print('{"tag_name":"v1.0","published_at":"2026-12-29T17:00:00Z"}')
+    sys.exit()
+if args[-1].startswith("https://github.com/"):
+    assert args[-1].startswith("https://github.com/mortezaom/bloodfetch/releases/download/v0.1.5/")
+    (home / "download-request").touch()
+    sys.stdout.buffer.write(b"\x7fELFwrong checksum")
+    sys.exit()
+assert args[:-1] == ["--disable", "--silent", "--fail", "--proto", "=https",
+                    "--max-filesize", "2097152", "--max-time", "10", "--url"]
+assert args[-1] in ["https://dl.flathub.org/media/test/one.png",
+                    "https://dl.flathub.org/media/test/two.png"]
+name = args[-1].split("/")[-1]
+(home / ("requested-" + name)).touch()
+if (home / "offline").exists():
+    sys.exit(22)
+sys.stdout.buffer.write((home / name).read_bytes())

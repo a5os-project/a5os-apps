@@ -1,5 +1,5 @@
 [workspace]
-members = ["actions", "appearance", "calculator", "clients", "disks", "editor", "mail", "monitor", "player", "preview", "settings"]
+members = ["actions", "appearance", "calculator", "clients", "disks", "editor", "mail", "monitor", "player", "preview", "settings", "software"]
 exclude = ["target", "scripts", "tests", "data"]
 resolver = "3"
 

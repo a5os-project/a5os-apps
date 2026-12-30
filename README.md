@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="settings/README.md">Settings</a> ·
+  <a href="software/README.md">Software</a> ·
   <a href="preview/README.md">Preview</a> ·
   <a href="editor/README.md">Editor</a> ·
   <a href="mail/README.md">Mail</a> ·
@@ -13,8 +14,8 @@
   <a href="monitor/README.md">System Monitor</a>
 </p>
 
-The [Cargo workspace](Cargo.toml) contains eight desktop applications, a5top
-and the action and client libraries shared with Lumen and the desktop.
+The [Cargo workspace](Cargo.toml) contains nine desktop applications, a5top
+and shared libraries for appearance, desktop actions and clients.
 Each application has its own process, icon and launcher. They use the
 [Horizon GTK library](https://github.com/a5os-project/a5os-ui).
 
@@ -22,6 +23,7 @@ Each application has its own process, icon and launcher. They use the
 | --- | --- | --- |
 | [Settings](settings/README.md) | `a5os-settings background` | Choose light or dark mode and set the accent color. |
 | [Wallpaper](settings/README.md) | `a5os-settings wallpaper` | Browse the pictures and live backgrounds with the arrow keys. Press Enter to keep one or Esc to cancel. |
+| [Software](software/README.md) | `a5os-software` | Search Flathub with **Ctrl+F**, compare saved apps with **Ctrl+4** or explore Rust and Blood projects in Labs with **Ctrl+5**. |
 | [Editor](editor/README.md) | `a5os-editor notes.json` | Format JSON with **Ctrl+Shift+J**. A single undo restores the input. |
 | [Mail](mail/README.md) | `a5os-mail` | Open an inbox or an `.eml` file. Press **Ctrl+R** to reply. |
 | [Preview](preview/README.md) | `a5os-preview document.pdf` | Press **Ctrl+C** and drag to copy a region. Use **Ctrl+T** to recognize text locally. |
@@ -33,7 +35,7 @@ Each application has its own process, icon and launcher. They use the
 
 [Files](https://github.com/a5os-project/harbor) handles folders and archive activation separately.
 The archive preview never starts extraction without a user action.
-For additional apps, open [Software](https://github.com/a5os-project/a5os/blob/main/README.md#software-and-flatpak).
+For additional apps, open [A5OS Software](software/README.md).
 It manages Flatpaks from Flathub, including the default Chromium browser.
 
 ## Build and verification
