@@ -381,7 +381,36 @@ pub fn service_controls(log: &str) {
     assert!(!logged("RefreshCache"));
     click("Check for Updates");
     check("RefreshCache");
-    status("3 Updates Available");
+    status("A5OS Horizon · Build 3.5");
+    let details = find(&window, &|row: &adw::ExpanderRow| {
+        row.title() == "Package Details"
+    })
+    .unwrap();
+    assert!(!details.is_expanded());
+    assert!(
+        find(&window, &|label: &gtk::Label| label
+            .text()
+            .contains("estimated download")
+            && label.text().contains("1 security update")
+            && label.text().contains("1 held back"))
+        .is_some()
+    );
+    status("What’s New");
+    status("Fixes");
+    let installed = wait("installed notes", || {
+        find(&window, &|row: &adw::ExpanderRow| {
+            row.title() == "What’s New in This Version"
+        })
+    });
+    assert_eq!(installed.subtitle(), "Installed · A5OS Horizon · Build 3.1");
+    installed.set_expanded(true);
+    assert!(
+        find(&installed, &|label: &gtk::Label| label.text()
+            == "Installed feature")
+        .is_some()
+    );
+    installed.set_expanded(false);
+    details.set_expanded(true);
     let security = find(&window, &|row: &adw::ExpanderRow| {
         row.title() == "libssl3t64"
     })
@@ -420,7 +449,15 @@ pub fn service_controls(log: &str) {
     click("Cancel");
     check("Cancel transaction");
     status("Update Cancelled");
+    std::fs::write(glib::home_dir().join("no-notes"), "").unwrap();
     click("Check for Updates");
+    status("3 Updates Available");
+    assert!(
+        find(&window, &|row: &adw::ExpanderRow| row.title()
+            == "Package Details"
+            && row.is_expanded())
+        .is_some()
+    );
     install();
     status("Authorization was denied. Check again to retry.");
     click("Check for Updates");

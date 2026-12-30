@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use std::{cell::Cell, path::Path, process::Command};
 
 #[cfg(not(test))]
-fn helper(write: bool) -> Command {
+pub(super) fn helper(write: bool) -> Command {
     const TOOL: &str = "/usr/share/a5os/updates.py";
     if write {
         let mut command = Command::new("/usr/bin/pkexec");
@@ -18,7 +18,7 @@ fn helper(write: bool) -> Command {
 }
 
 #[cfg(test)]
-fn helper(_: bool) -> Command {
+pub(super) fn helper(_: bool) -> Command {
     Command::new("fixture-updates")
 }
 
@@ -307,15 +307,34 @@ impl Panel {
                         _ => Some("Check your connection and update settings, then try again."),
                     }
                 });
-                (read(), Path::new("/run/reboot-required").exists(), failure)
+                (
+                    read(),
+                    Path::new("/run/reboot-required").exists(),
+                    failure,
+                    super::notes::Notes::installed(),
+                )
             })
             .await;
             PANEL.with(|panel| {
-                let (report, reboot, failure) = result.unwrap_or((
+                let (report, reboot, failure, installed) = result.unwrap_or((
                     UNAVAILABLE,
                     false,
                     Some("Could not read update preferences."),
+                    None,
                 ));
+                super::clear(&panel.installed);
+                if let Some(notes) = installed {
+                    let group = adw::PreferencesGroup::new();
+                    let row = adw::ExpanderRow::builder()
+                        .title("What’s New in This Version")
+                        .subtitle(format!("Installed · A5OS Horizon · Build {}", notes.build))
+                        .build();
+                    for section in notes.rows() {
+                        row.add_row(&section);
+                    }
+                    group.add(&row);
+                    panel.installed.append(&group);
+                }
                 let sub = &panel.subscription;
                 let old = sub.report.get().state;
                 sub.sync(report);

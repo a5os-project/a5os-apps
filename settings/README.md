@@ -157,7 +157,12 @@ at the next sign-in.
   opt-in and resets on a channel change. System-wide changes require
   administrator approval. Custom sources are read-only here.
   Choose **Check for Updates** to refresh configured APT sources through
-  PackageKit. Expand a package to review its description and versions.
+  PackageKit. A Horizon release with notes shows highlights, fixes and
+  an estimated download size for the listed installable packages. The
+  actual download can vary with cached files and required dependencies.
+  Expand **Package Details** to compare versions and read descriptions.
+  **What’s New in This Version** keeps the installed notes available offline.
+  Older archives and missing metadata still allow package review.
   **Install Updates** asks for confirmation before installing the listed
   updates and required dependencies. Held-back packages stay out of the
   request. The system handles authorization. Cancel is available when

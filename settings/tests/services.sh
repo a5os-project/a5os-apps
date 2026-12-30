@@ -32,12 +32,23 @@ chmod +x "$HOME/bin/fixture"
 for program in lpstat lpoptions cancel nmcli locale tailscale; do
     ln -s fixture "$HOME/bin/$program"
 done
+echo '{"version":"0.19.0+debian14.3.1","highlights":["Installed feature"],"fixes":[]}' > "$HOME/whats-new.json"
 echo testing-legacy > "$HOME/subscription"
 cat > "$HOME/bin/fixture-updates" <<'SH'
 #!/bin/bash
 set -eu
 state=$HOME/subscription
 security=$HOME/security
+if [[ $1 == review ]]; then
+    /usr/bin/python3 -c '
+import json, sys
+selection = json.load(sys.stdin)
+assert [p[0] for p in selection] == ["libssl3t64", "a5os-desktop", "a5os-harbor"]
+assert selection[1][1:] == ["0.19.0+debian14.3.5", "all"]'
+    if [[ -e $HOME/no-notes ]]; then exit 1; fi
+    echo '{"bytes":54000000,"notes":{"version":"0.19.0+debian14.3.5","highlights":["Open websites as apps from Start and pin them to the dock.","Add keyboard layouts and input methods in Settings, and edit shortcuts in one place.","Browse Flathub and manage app updates in A5OS Software."],"fixes":["Reduce long shutdown delays when a system service stops responding.","Keep browsing Files while network locations load."]}}'
+    exit
+fi
 if [[ $1 == status ]]; then
     cat "$state"
     echo "security $(cat "$security" 2>/dev/null || echo automatic)"
