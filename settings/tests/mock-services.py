@@ -244,8 +244,8 @@ transaction = pk + ".Transaction"
 names.append(dbus.service.BusName(pk, bus, do_not_queue=True))
 updates = [
     (8, "libssl3t64;3.6.1-2+deb14u1;amd64;debian-forky-security", "Secure Sockets Layer toolkit — shared libraries"),
-    (5, "a5os-apps;0.16.0;amd64;a5os", "A5OS desktop applications"),
-    (5, "a5os-harbor;0.16.0;amd64;a5os", "Files & archive manager"),
+    (5, "a5os-desktop;0.19.0+debian14.3.5;all;a5os", "A5OS desktop"),
+    (5, "a5os-harbor;0.19.0+debian14.3.5;amd64;a5os", "Files & archive manager"),
     (9, "linux-image-amd64;7.4.2-1;amd64;debian-forky-main", "Linux for 64-bit PCs (meta-package)"),
 ]
 
@@ -304,8 +304,9 @@ class PackageKit(dbus.service.Object):
     @method(transaction, in_signature="tas")
     def Resolve(self, filters, packages):
         assert filters == 4 and len(packages) == len(updates)
-        for name, old in zip(packages, ["3.6.1-2", "0.15.0", "0.15.0", "7.3.11-1"]):
-            self.Package(1, f"{name};{old};amd64;installed", "")
+        for name, old in zip(packages, ["3.6.1-2", "0.19.0+debian14.3.1", "0.19.0+debian14.3.1", "7.3.11-1"]):
+            arch = "all" if name == "a5os-desktop" else "amd64"
+            self.Package(1, f"{name};{old};{arch};installed", "")
         self.Finished(1, 0)
 
     @method(transaction, in_signature="tas")

@@ -1,4 +1,5 @@
 use super::packagekit::{self, Failure, Package, Progress, Restart};
+mod notes;
 mod subscription;
 use crate::widgets::info;
 use adw::prelude::*;
@@ -37,6 +38,7 @@ struct Panel {
     restart: adw::ActionRow,
     required: Cell<Restart>,
     list: gtk::Box,
+    installed: gtk::Box,
 }
 
 fn button(label: &str) -> gtk::Button {
@@ -96,9 +98,12 @@ impl Panel {
         restart.add_prefix(&gtk::Image::from_icon_name("system-reboot-symbolic"));
         restart.set_visible(false);
         let subscription = Subscription::new(&preferences);
-        body.append(&preferences);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 12);
         body.append(&list);
+        list.set_visible(false);
+        body.append(&preferences);
+        let installed = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        body.append(&installed);
 
         let panel = Rc::new(Self {
             root,
@@ -114,6 +119,7 @@ impl Panel {
             restart,
             required: Cell::new(Restart::None),
             list,
+            installed,
         });
         panel.reset_review();
         panel
@@ -121,6 +127,7 @@ impl Panel {
 
     fn reset_review(&self) {
         clear(&self.list);
+        self.list.set_visible(false);
         self.ready(
             "software-update-available-symbolic",
             "Software Updates",
@@ -209,6 +216,7 @@ impl Panel {
             return;
         }
         clear(&self.list);
+        self.list.set_visible(false);
         self.preferences.set_sensitive(false);
         self.spinner.set_visible(true);
         self.icon.set_visible(false);
@@ -224,9 +232,13 @@ impl Panel {
                 Some(ids) => packagekit::install(ids, report).await.map(|_| None),
                 None => packagekit::check(report).await.map(Some),
             };
+            let metadata = match &result {
+                Ok(Some(updates)) => notes::review(updates).await,
+                _ => notes::Review::default(),
+            };
             panel.load_subscription(None);
             match result {
-                Ok(Some(updates)) => panel.review(updates),
+                Ok(Some(updates)) => panel.review(updates, metadata),
                 Ok(None) => panel.ready(
                     "object-select-symbolic",
                     "Updates Installed",
@@ -244,7 +256,7 @@ impl Panel {
         });
     }
 
-    fn review(&self, updates: Vec<Package>) {
+    fn review(&self, updates: Vec<Package>, metadata: notes::Review) {
         if updates.is_empty() {
             self.ready(
                 "object-select-symbolic",
@@ -253,6 +265,7 @@ impl Panel {
             );
             return;
         }
+        self.list.set_visible(true);
         let ids = updates
             .iter()
             .filter(|p| !p.blocked())
@@ -266,17 +279,50 @@ impl Panel {
                 "PackageKit cannot install these packages yet.",
             );
         } else {
-            let title = if count == 1 {
+            let mut title = if count == 1 {
                 "1 Update Available".into()
             } else {
                 format!("{count} Updates Available")
             };
-            let detail = if count < updates.len() {
-                "Held-back packages will be skipped."
-            } else {
-                "Review the packages below before installing."
-            };
-            self.ready("software-update-available-symbolic", &title, detail);
+            let mut details = Vec::new();
+            if let Some(notes) = &metadata.notes {
+                title = format!("A5OS Horizon · Build {}", notes.build);
+                let group = adw::PreferencesGroup::new();
+                for row in notes.rows() {
+                    group.add(&row);
+                }
+                self.list.append(&group);
+                details.push(if count == 1 {
+                    "1 package".into()
+                } else {
+                    format!("{count} packages")
+                });
+                let security = updates
+                    .iter()
+                    .filter(|p| p.security() && !p.blocked())
+                    .count();
+                if security > 0 {
+                    details.push(if security == 1 {
+                        "1 security update".into()
+                    } else {
+                        format!("{security} security updates")
+                    });
+                }
+            }
+            if let Some(bytes) = metadata.bytes {
+                details.push(format!("{} estimated download", glib::format_size(bytes)));
+            }
+            if count < updates.len() {
+                details.push(format!("{} held back", updates.len() - count));
+            }
+            if details.is_empty() {
+                details.push("Review the packages below before installing.".into());
+            }
+            self.ready(
+                "software-update-available-symbolic",
+                &title,
+                &details.join("  ·  "),
+            );
             clear(&self.actions);
             let install = button("Install Updates");
             install.connect_clicked(move |parent| {
@@ -302,15 +348,28 @@ impl Panel {
             refresh.connect_clicked(|_| PANEL.with(|panel| panel.start(None)));
             self.actions.append(&refresh);
         }
-        let packages = adw::PreferencesGroup::builder().title("Packages").build();
-        self.list.append(&packages);
+        let group = adw::PreferencesGroup::new();
+        let packages = adw::ExpanderRow::builder()
+            .title("Package Details")
+            .expanded(metadata.notes.is_none())
+            .build();
+        packages.add_prefix(&gtk::Image::from_icon_name("package-x-generic-symbolic"));
+        group.add(&packages);
+        self.list.append(&group);
         let more = gtk::Button::with_label("Show More");
-        self.list.append(&more);
+        more.set_halign(gtk::Align::Center);
+        let pagination = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pagination.append(&more);
+        self.list.append(&pagination);
+        packages
+            .bind_property("expanded", &pagination, "visible")
+            .sync_create()
+            .build();
         let remaining = std::cell::RefCell::new(updates.into_iter());
         more.connect_clicked(move |button| {
             let mut remaining = remaining.borrow_mut();
             for package in remaining.by_ref().take(25) {
-                packages.add(&package_row(package));
+                packages.add_row(&package_row(package));
             }
             button.set_visible(remaining.len() > 0);
         });
