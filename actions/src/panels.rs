@@ -107,9 +107,34 @@ pub const SHORTCUTS: Panel = Panel {
     name: "Shortcuts",
     icon: "preferences-desktop-keyboard-shortcuts-symbolic",
     id: "shortcuts",
-    routes: &["keyboard"],
+    routes: &[],
     aliases: &["hotkeys", "key bindings", "keyboard shortcuts"],
     keywords: "keyboard bindings hotkeys keys terminal ghostty super f12 lumen a5snap screenshot screen capture workspace tiling layout resize gaps lock screen",
+};
+
+// GNOME calls its own keyboard panel "keyboard".
+pub const KEYBOARD: Panel = Panel {
+    name: "Keyboard",
+    icon: "input-keyboard-symbolic",
+    id: "input-sources",
+    routes: &["keyboard"],
+    aliases: &[
+        "layout",
+        "layouts",
+        "keyboard layout",
+        "keyboard layouts",
+        "input",
+        "input source",
+        "input sources",
+        "input method",
+        "input methods",
+        "input language",
+        "pinyin",
+        "compose key",
+        "caps lock",
+        "tastatur",
+    ],
+    keywords: "language languages typing variant dead keys accents compose caps lock ime ibus chinese japanese korean vietnamese mozc hangul",
 };
 
 pub const NETWORK: Panel = Panel {
@@ -263,6 +288,7 @@ pub const ALL: &[&Panel] = &[
     &DOCK,
     &WORKSPACES,
     &SHORTCUTS,
+    &KEYBOARD,
     &NETWORK,
     &BLUETOOTH,
     &VPN,

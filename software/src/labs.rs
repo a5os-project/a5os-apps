@@ -67,6 +67,8 @@ impl Drawing {
             art.entry(self.name)
                 .or_insert_with(|| {
                     let art = gtk::gdk_pixbuf::Pixbuf::from_read(self.svg).unwrap();
+                    // The replacement needs GTK 4.20, which this crate does not require.
+                    #[allow(deprecated)]
                     gdk::Texture::for_pixbuf(&art)
                 })
                 .clone()

@@ -86,6 +86,20 @@ at the next sign-in.
   preserves additional bindings.
   Disable clears the action and Reset restores the schema default. Terminal
   switches add or remove only Super+Enter and F12.
+- **Keyboard** adds, removes and orders the layouts and input methods of
+  your account. Choose **Add…** and type a language, country or layout name.
+  Enter adds the match marked **Enter**. GNOME Shell applies each change at
+  once. Move a row with **Alt+Up** or **Alt+Down**, remove it with **Delete**
+  and take back a change with **Ctrl+Z**. A new session starts with the layout
+  you used last, or with one you have moved to the top since. Entries that
+  Settings does not know stay in the list, and the last layout that works
+  cannot be removed. **Show Layout** opens a picture of the keys, and the text
+  field tries out what you have added. An input method that is not installed
+  comes with the command to install it. The page also sets the Compose and
+  Caps Lock keys and a separate layout for each window.
+  The disk passphrase, sign-in and text consoles use the system keyboard from
+  setup. The page shows it and says so if your list no longer contains it. It
+  never changes it. Open the page with `a5os-settings input-sources`.
 - **Connections** shows the current connection separately from nearby
   Wi-Fi networks. Scan again or use search when eight or more choices appear.
   Select a network, then confirm an open connection or enter a password.
@@ -168,9 +182,13 @@ Use `a5os-settings background`, `a5os-settings dock`, `a5os-settings network`,
 `a5os-settings applications` or `a5os-settings system about` to open a section.
 A second invocation switches the existing window. The [route table](src/activation.rs)
 maps related Shell requests to the nearest supported section. Try
-`display`, `bluetooth`, `vpn`, `tailscale`, `printers`, `color`, `region` or `keyboard`.
+`display`, `bluetooth`, `vpn`, `tailscale`, `printers`, `color`, `region`, `shortcuts` or `keyboard`.
 The app does not create VPN profiles, provision printers, create or delete
 users, install language packs or calibrate displays.
+
+The Keyboard page reads `/usr/share/X11/xkb/rules` (xkb-data), names from
+iso-codes, the component files of installed IBus engines and, read-only,
+systemd-localed. **Show Layout** needs `tecla`, which GNOME Shell brings along.
 
 The new controls use NetworkManager (including `nmcli`), BlueZ, Mutter,
 AccountsService, colord, `locale` from libc-bin and CUPS client tools
@@ -225,6 +243,19 @@ cargo test --locked -p a5os-settings \
   --config "target.'cfg(unix)'.runner = '$PWD/settings/tests/wifi.sh'" \
   wifi_dialogs -- --ignored
 ```
+
+For the Keyboard page, run
+
+```sh
+cargo test --locked -p a5os-settings \
+  --config "target.'cfg(unix)'.runner = '$PWD/settings/tests/keyboard.sh'" \
+  keyboard_page -- --ignored
+```
+
+It presses real keys in a private X session with openbox and xdotool. Layouts
+come from the installed xkb-data and iso-codes, input methods from fixtures.
+Set `A5OS_CAPTURES` as for the AI page below. It does not run GNOME Shell or
+a real input method.
 
 For the AI page, run
 

@@ -53,7 +53,7 @@ pub fn service_controls(log: &str) {
         })
         .set_selected(index);
     };
-    open("keyboard");
+    open("shortcuts");
     let prefs = gio::Settings::new("org.gnome.desktop.wm.keybindings");
     let action = "switch-to-workspace-1";
     let workspace = wait("shortcut", || {

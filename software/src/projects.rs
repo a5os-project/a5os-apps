@@ -172,6 +172,8 @@ impl Project {
             art.entry(step.id)
                 .or_insert_with(|| {
                     let art = gtk::gdk_pixbuf::Pixbuf::from_read(step.art).unwrap();
+                    // The replacement needs GTK 4.20, which this crate does not require.
+                    #[allow(deprecated)]
                     gdk::Texture::for_pixbuf(&art)
                 })
                 .clone()
