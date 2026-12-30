@@ -158,7 +158,7 @@ Use `a5os-settings background`, `a5os-settings dock`, `a5os-settings network`,
 `a5os-settings applications` or `a5os-settings system about` to open a section.
 A second invocation switches the existing window. The [route table](src/activation.rs)
 maps related Shell requests to the nearest supported section. Try
-`display`, `bluetooth`, `vpn`, `printers`, `color`, `users`, `region` or `keyboard`.
+`display`, `bluetooth`, `vpn`, `printers`, `color`, `users`, `region`, `shortcuts` or `keyboard`.
 The app does not create VPN profiles, provision printers, create or delete
 users, install language packs or calibrate displays.
 

@@ -70,8 +70,9 @@ mod tests {
             ("wifi", None, "Connections"),
             ("sound", None, "Hardware"),
             ("applications", None, "Default Apps"),
-            // Super+K uses this route.
-            ("keyboard", None, "Shortcuts"),
+            // Super+K uses the first, GNOME's own menus the second.
+            ("shortcuts", None, "Shortcuts"),
+            ("keyboard", None, "Keyboard"),
             ("input-sources", None, "Keyboard"),
         ] {
             assert_eq!(SECTIONS[section(panel, detail)].panel.name, name);

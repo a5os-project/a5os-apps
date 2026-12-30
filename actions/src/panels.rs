@@ -95,17 +95,17 @@ pub const SHORTCUTS: Panel = Panel {
     name: "Shortcuts",
     icon: "preferences-desktop-keyboard-shortcuts-symbolic",
     id: "shortcuts",
-    routes: &["keyboard"],
+    routes: &[],
     aliases: &["hotkeys", "key bindings", "keyboard shortcuts"],
     keywords: "keyboard bindings hotkeys keys terminal ghostty super f12 lumen a5snap screenshot screen capture workspace tiling layout resize gaps lock screen",
 };
 
-// Super+K and Shell open Shortcuts through its "keyboard" route.
+// GNOME calls its own keyboard panel "keyboard".
 pub const KEYBOARD: Panel = Panel {
     name: "Keyboard",
     icon: "input-keyboard-symbolic",
     id: "input-sources",
-    routes: &[],
+    routes: &["keyboard"],
     aliases: &[
         "layout",
         "layouts",
